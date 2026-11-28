@@ -52,7 +52,11 @@ const fallbackBranches = [
 ];
 
 export default async function BranchesPage() {
-  let branches: any[] = [];
+  let branches: Array<
+    Awaited<ReturnType<typeof prisma.branch.findMany>>[number] & {
+      notices: Awaited<ReturnType<typeof prisma.notice.findMany>>;
+    }
+  > = [];
   try {
     branches = await prisma.branch.findMany({
       orderBy: { isMain: "desc" },
@@ -87,7 +91,7 @@ export default async function BranchesPage() {
                   <li className="text-sm text-slate-500">No campus notices yet.</li>
                 )}
                 {b.notices &&
-                  b.notices.map((n: any) => (
+                  b.notices.map((n) => (
                     <li key={n.id} className="border-l-2 border-gold pl-3">
                       <p className="text-xs text-royal">
                         {n.category} • {formatDate(n.publishedAt)}

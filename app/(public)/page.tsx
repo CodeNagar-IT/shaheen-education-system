@@ -4,15 +4,23 @@ import Link from "next/link";
 import { Hero } from "@/components/public/hero";
 import { NoticeBoard } from "@/components/public/notice-board";
 import { BranchCards } from "@/components/public/branch-cards";
+import { SpatialCard, SpatialReveal } from "@/components/three/spatial-motion";
 import { school, curriculumLevels } from "@/lib/school";
 import { prisma } from "@/lib/db";
 import { Award, BookOpen, Heart, Quote } from "lucide-react";
 
 export default async function HomePage() {
-  let notices: any[] = [];
-  let branches: any[] = [];
-  let news: any[] = [];
-  let stories: any[] = [];
+  let notices: Awaited<ReturnType<typeof prisma.notice.findMany>> = [];
+  let branches: Awaited<ReturnType<typeof prisma.branch.findMany>> = [];
+  let news: Awaited<ReturnType<typeof prisma.newsArticle.findMany>> = [];
+  let stories: Array<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    className: string;
+    rollNumber: string;
+    results: Array<{ marks: number; maxMarks: number }>;
+  }> = [];
 
   try {
     const data = await Promise.all([
@@ -66,12 +74,16 @@ export default async function HomePage() {
             <p className="mt-4 text-slate-600 leading-relaxed">{school.vision}</p>
             <p className="mt-3 text-slate-600 leading-relaxed">{school.mission}</p>
             <div className="mt-8 grid gap-4 sm:grid-cols-3">
-              {school.coreValues.slice(0, 3).map((v) => (
-                <div key={v.title} className="rounded-xl border border-slate-200 bg-white p-5">
-                  <Heart className="h-5 w-5 text-gold" />
-                  <h3 className="mt-3 font-semibold text-navy">{v.title}</h3>
-                  <p className="mt-2 text-sm text-slate-600">{v.body}</p>
-                </div>
+              {school.coreValues.slice(0, 3).map((v, idx) => (
+                <SpatialReveal key={v.title} delay={idx * 0.08}>
+                  <SpatialCard depth={8} className="group h-full rounded-xl">
+                    <div className="h-full rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-cyan-500/40 hover:shadow-md">
+                      <Heart className="h-5 w-5 text-gold" />
+                      <h3 className="mt-3 font-semibold text-navy">{v.title}</h3>
+                      <p className="mt-2 text-sm text-slate-600">{v.body}</p>
+                    </div>
+                  </SpatialCard>
+                </SpatialReveal>
               ))}
             </div>
           </div>
@@ -100,13 +112,17 @@ export default async function HomePage() {
         <p className="text-xs font-semibold uppercase tracking-[0.25em] text-royal">Academics</p>
         <h2 className="mt-2 font-serif text-4xl text-navy">Montessori to College</h2>
         <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {curriculumLevels.map((level) => (
-            <Link key={level.id} href="/academics" className="rounded-xl border border-slate-200 bg-white p-6 hover:border-royal/40">
-              <BookOpen className="h-5 w-5 text-gold" />
-              <h3 className="mt-3 font-serif text-2xl text-navy">{level.title}</h3>
-              <p className="text-xs font-semibold uppercase tracking-wide text-royal">{level.ages}</p>
-              <p className="mt-3 text-sm text-slate-600">{level.summary}</p>
-            </Link>
+          {curriculumLevels.map((level, idx) => (
+            <SpatialReveal key={level.id} delay={idx * 0.05}>
+              <SpatialCard depth={8} className="group h-full rounded-xl">
+                <Link href="/academics" className="block h-full rounded-xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-royal/40 hover:shadow-md">
+                  <BookOpen className="h-5 w-5 text-gold" />
+                  <h3 className="mt-3 font-serif text-2xl text-navy">{level.title}</h3>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-royal">{level.ages}</p>
+                  <p className="mt-3 text-sm text-slate-600">{level.summary}</p>
+                </Link>
+              </SpatialCard>
+            </SpatialReveal>
           ))}
         </div>
       </section>
@@ -150,8 +166,8 @@ export default async function HomePage() {
           <p className="mt-2 text-slate-600">Matric science group — First Term highlights from Main Campus.</p>
           <div className="mt-8 grid gap-6 md:grid-cols-3">
             {stories.map((s) => {
-              const total = s.results.reduce((a: number, r: any) => a + r.marks, 0);
-              const max = s.results.reduce((a: number, r: any) => a + r.maxMarks, 0) || 1;
+              const total = s.results.reduce((a, r) => a + r.marks, 0);
+              const max = s.results.reduce((a, r) => a + r.maxMarks, 0) || 1;
               const pct = Math.round((total / max) * 100);
               return (
                 <article key={s.id} className="rounded-xl border border-slate-200 bg-white p-6">

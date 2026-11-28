@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
-import { Megaphone, Bell, Calendar, ArrowRight, Sparkles } from "lucide-react";
+import { Megaphone, Calendar, ArrowRight, Sparkles } from "lucide-react";
 
 type Notice = {
   id: string;
@@ -39,7 +39,7 @@ export function NoticeBoard({ notices }: { notices: Notice[] }) {
 
       {/* List */}
       <ul className="divide-y divide-white/5">
-        {notices.map((n, index) => (
+        {notices.map((n) => (
           <li
             key={n.id}
             className="group relative p-4 transition-all duration-200 hover:bg-white/[0.03]"

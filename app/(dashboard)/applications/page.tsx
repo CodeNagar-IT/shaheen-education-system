@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
-import { requireUser, branchScope } from "@/lib/session-guard";
+import { requirePermission, branchScope } from "@/lib/session-guard";
+import { can } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 import { formatDate } from "@/lib/utils";
+import { flashResult } from "@/lib/flash";
 import { updateApplicationStatus } from "@/app/actions/admissions";
 import { ApplicationBadge } from "@/components/dashboard/status-badge";
+import { SubmitButton } from "@/components/dashboard/submit-button";
 import {
   FileText,
   CheckCircle,
@@ -11,18 +14,22 @@ import {
   FileCheck,
 } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Admissions Desk & Online Applications — SES Portal",
 };
 
 export default async function ApplicationsPage() {
-  const user = await requireUser();
+  const user = await requirePermission("admissions.read");
   const scope = branchScope(user);
+  const canWrite = can(user.role, "admissions.write");
 
   const applications = await prisma.admissionApplication.findMany({
     where: scope,
     include: {
       branch: true,
+      reviewedBy: { select: { name: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -32,19 +39,26 @@ export default async function ApplicationsPage() {
   const underReview = applications.filter((a) => a.status === "UNDER_REVIEW").length;
   const approved = applications.filter((a) => a.status === "APPROVED").length;
 
+  async function reviewAction(formData: FormData) {
+    "use server";
+    const id = String(formData.get("id") ?? "");
+    const status = String(formData.get("status") ?? "");
+    const notes = String(formData.get("notes") ?? "");
+    const result = await updateApplicationStatus(id, status, notes);
+    flashResult("/applications", result, `Application updated to ${status.replace(/_/g, " ")}.`);
+  }
+
   return (
     <div className="space-y-8 max-w-6xl mx-auto">
-      {/* Header */}
       <div>
         <h1 className="font-serif text-2xl font-bold text-navy">
           Admissions Inbox & Applicant Review
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Review incoming prospective student applications, verify submitted documents, and update status.
+          Review incoming online admission applications, verify documents, and update status with automatic applicant notifications.
         </p>
       </div>
 
-      {/* Metric Cards */}
       <div className="grid gap-4 sm:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
@@ -79,7 +93,6 @@ export default async function ApplicationsPage() {
         </div>
       </div>
 
-      {/* Applications Table */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="border-b border-slate-200 px-6 py-4">
           <h2 className="font-serif text-lg font-bold text-navy">Submitted Applications</h2>
@@ -96,13 +109,13 @@ export default async function ApplicationsPage() {
                 <th className="px-5 py-3">Campus</th>
                 <th className="px-5 py-3">Date</th>
                 <th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3 text-right">Actions</th>
+                {canWrite && <th className="px-5 py-3 text-right">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {applications.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-10 text-center text-slate-400">
+                  <td colSpan={canWrite ? 8 : 7} className="px-5 py-10 text-center text-slate-400">
                     No online admission applications submitted yet.
                   </td>
                 </tr>
@@ -111,6 +124,16 @@ export default async function ApplicationsPage() {
                   <tr key={app.id} className="hover:bg-slate-50">
                     <td className="px-5 py-3.5 font-mono text-xs font-bold text-royal">
                       {app.trackingCode}
+                      {app.documentUrl && (
+                        <a
+                          href={app.documentUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-1 block text-[10px] font-sans text-cyan-700 hover:underline"
+                        >
+                          View doc
+                        </a>
+                      )}
                     </td>
                     <td className="px-5 py-3.5">
                       <p className="font-medium text-navy text-sm">{app.applicantName}</p>
@@ -127,41 +150,38 @@ export default async function ApplicationsPage() {
                     <td className="px-5 py-3.5 text-xs text-slate-400">{formatDate(app.createdAt)}</td>
                     <td className="px-5 py-3.5">
                       <ApplicationBadge status={app.status} />
+                      {app.reviewedBy?.name && (
+                        <p className="mt-1 text-[10px] text-slate-400">By {app.reviewedBy.name}</p>
+                      )}
                     </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {app.status !== "APPROVED" && (
-                          <form
-                            action={async () => {
-                              "use server";
-                              await updateApplicationStatus(app.id, "APPROVED");
-                            }}
-                          >
-                            <button
-                              type="submit"
-                              className="rounded bg-emerald-600 px-2 py-1 text-xs font-semibold text-white hover:bg-emerald-700 transition"
-                            >
+                    {canWrite && (
+                      <td className="px-5 py-3.5 text-right">
+                        <form action={reviewAction} className="flex items-center justify-end gap-1.5">
+                          <input type="hidden" name="id" value={app.id} />
+                          <input
+                            name="notes"
+                            defaultValue={app.decisionNotes ?? ""}
+                            placeholder="Review note…"
+                            className="w-28 rounded border border-slate-200 px-2 py-1 text-xs"
+                          />
+                          {app.status === "SUBMITTED" && (
+                            <SubmitButton name="status" value="UNDER_REVIEW" size="sm" variant="outline" pendingLabel="…">
+                              Review
+                            </SubmitButton>
+                          )}
+                          {app.status !== "APPROVED" && (
+                            <SubmitButton name="status" value="APPROVED" size="sm" variant="success" pendingLabel="…">
                               Approve
-                            </button>
-                          </form>
-                        )}
-                        {app.status !== "REJECTED" && (
-                          <form
-                            action={async () => {
-                              "use server";
-                              await updateApplicationStatus(app.id, "REJECTED");
-                            }}
-                          >
-                            <button
-                              type="submit"
-                              className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 transition"
-                            >
+                            </SubmitButton>
+                          )}
+                          {app.status !== "REJECTED" && (
+                            <SubmitButton name="status" value="REJECTED" size="sm" variant="danger" pendingLabel="…">
                               Reject
-                            </button>
-                          </form>
-                        )}
-                      </div>
-                    </td>
+                            </SubmitButton>
+                          )}
+                        </form>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

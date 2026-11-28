@@ -28,8 +28,11 @@ yarn-error.log*
 # local env files
 .env
 .env*.local
+
+# local sqlite databases + generated provider-matched prisma schema
 *.db
 *.db-journal
+/prisma/.runtime/
 
 # vercel
 .vercel

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Lock, Mail, ArrowRight, ShieldCheck, Sparkles } from "lucide-react";
+import { Lock, Mail, ArrowRight, Sparkles } from "lucide-react";
 
 const demos = [
   { role: "Super Admin", email: "superadmin@shaheen.edu.pk", password: "Admin@123", badge: "Executive" },

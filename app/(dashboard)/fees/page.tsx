@@ -1,343 +1,533 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireUser, branchScope } from "@/lib/session-guard";
+import { requirePermission, branchScope } from "@/lib/session-guard";
 import { prisma } from "@/lib/db";
-import { AnalyticsCards } from "@/components/dashboard/analytics-cards";
-import { formatPKR, formatDate } from "@/lib/utils";
-import { generateMonthlyChallans, markFeePaid } from "@/app/actions/fees";
+import { can } from "@/lib/rbac";
+import { flashResult } from "@/lib/flash";
+import { formatPKR, formatDate, cn } from "@/lib/utils";
+import { PageHeader, SectionCard, EmptyState, StatusPill, HeaderLink } from "@/components/dashboard/page-header";
+import { StatGrid } from "@/components/dashboard/stat-card";
+import { SubmitButton } from "@/components/dashboard/submit-button";
+import {
+  generateMonthlyChallans,
+  applyLateFees,
+  recordPayment,
+  sendFeeReminder,
+} from "@/app/actions/fees";
+import { monthLabel } from "@/lib/fees";
 import {
   Wallet,
   AlertCircle,
   FileText,
-  Printer,
+  Plus,
   Sparkles,
+  Printer,
+  BookOpen,
+  Download,
+  Send,
 } from "lucide-react";
 
-export const metadata: Metadata = {
-  title: "Fee Management & Recovery — SES Portal",
-};
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Fee Management & Recovery — SES Portal" };
 
 export default async function FeesPage({
   searchParams,
 }: {
-  searchParams: { month?: string; status?: string; branchId?: string };
+  searchParams: { month?: string; status?: string; branchId?: string; className?: string; q?: string };
 }) {
-  const user = await requireUser();
+  const user = await requirePermission("fees.read");
   const scope = branchScope(user);
+  const canWrite = can(user.role, "fees.write");
+  const canCollect = can(user.role, "fees.collect");
 
-  const monthFilter = searchParams.month;
-  const statusFilter = searchParams.status;
-  const branchFilter = searchParams.branchId;
+  const monthFilter = searchParams.month?.trim() ?? "";
+  const statusFilter = searchParams.status ?? "";
+  const classFilter = searchParams.className ?? "";
+  const search = searchParams.q?.trim() ?? "";
+  const branchFilter = user.role === "SUPER_ADMIN" ? searchParams.branchId ?? "" : "";
+
+  const branchWhere = branchFilter
+    ? { student: { branchId: branchFilter } }
+    : scope.branchId
+    ? { student: { branchId: scope.branchId } }
+    : {};
 
   const where = {
-    ...(monthFilter ? { month: monthFilter } : {}),
+    ...branchWhere,
+    ...(monthFilter ? { month: { contains: monthFilter } } : {}),
     ...(statusFilter ? { status: statusFilter } : {}),
-    ...(branchFilter && user.role === "SUPER_ADMIN"
-      ? { student: { branchId: branchFilter } }
-      : scope.branchId
-      ? { student: { branchId: scope.branchId } }
+    ...(classFilter ? { student: { ...(branchFilter || scope.branchId ? { branchId: branchFilter || scope.branchId! } : {}), className: classFilter } } : {}),
+    ...(search
+      ? {
+          OR: [
+            { challanNo: { contains: search } },
+            { student: { firstName: { contains: search } } },
+            { student: { lastName: { contains: search } } },
+            { student: { rollNumber: { contains: search } } },
+          ],
+        }
       : {}),
   };
 
-  const [invoices, paidSum, pendingSum, totalCount, overdueCount, branches] =
-    await Promise.all([
-      prisma.feeInvoice.findMany({
-        where,
-        include: {
-          student: {
-            include: {
-              branch: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-      }),
-      prisma.feeInvoice.aggregate({
-        _sum: { amount: true },
-        where: {
-          status: "PAID",
-          ...(scope.branchId ? { student: { branchId: scope.branchId } } : {}),
-        },
-      }),
-      prisma.feeInvoice.aggregate({
-        _sum: { amount: true },
-        where: {
-          status: "PENDING",
-          ...(scope.branchId ? { student: { branchId: scope.branchId } } : {}),
-        },
-      }),
-      prisma.feeInvoice.count({
-        where: {
-          ...(scope.branchId ? { student: { branchId: scope.branchId } } : {}),
-        },
-      }),
-      prisma.feeInvoice.count({
-        where: {
-          status: "OVERDUE",
-          ...(scope.branchId ? { student: { branchId: scope.branchId } } : {}),
-        },
-      }),
-      prisma.branch.findMany({
-        orderBy: { isMain: "desc" },
-      }),
-    ]);
+  const [invoices, branches, classes, allInvoices] = await Promise.all([
+    prisma.feeInvoice.findMany({
+      where,
+      include: { student: { include: { branch: true } }, payments: true },
+      orderBy: [{ dueDate: "desc" }, { createdAt: "desc" }],
+      take: 150,
+    }),
+    prisma.branch.findMany({ orderBy: [{ isMain: "desc" }, { name: "asc" }] }),
+    prisma.student.findMany({
+      where: { status: "ACTIVE", ...scope },
+      select: { className: true },
+      distinct: ["className"],
+      orderBy: { className: "asc" },
+    }),
+    prisma.feeInvoice.findMany({
+      where: branchWhere,
+      select: { amount: true, discount: true, lateFee: true, paidAmount: true, status: true, tuition: true, lab: true, exam: true, other: true },
+    }),
+  ]);
 
-  const totalCollected = paidSum._sum.amount ?? 0;
-  const totalPending = pendingSum._sum.amount ?? 0;
-  const overallBilled = totalCollected + totalPending;
-  const recoveryRate = overallBilled > 0 ? Math.round((totalCollected / overallBilled) * 100) : 0;
+  const totals = allInvoices.reduce(
+    (acc, invoice) => {
+      const net = invoice.tuition + invoice.lab + invoice.exam + invoice.other - invoice.discount + invoice.lateFee;
+      const paid = invoice.paidAmount;
+      acc.billed += net;
+      acc.paid += paid;
+      if (invoice.status === "OVERDUE") acc.overdue += Math.max(0, net - paid);
+      return acc;
+    },
+    { billed: 0, paid: 0, overdue: 0 }
+  );
+  const outstanding = Math.max(0, totals.billed - totals.paid);
+  const recovery = totals.billed > 0 ? Math.round((totals.paid / totals.billed) * 100) : 0;
 
-  const cards = [
+  const stats = [
     {
-      label: "Total Fee Recovery",
-      value: formatPKR(totalCollected),
-      hint: `${recoveryRate}% overall collection rate`,
-      icon: Wallet,
-      tone: "gold" as const,
-    },
-    {
-      label: "Pending Receivables",
-      value: formatPKR(totalPending),
-      hint: "Unpaid active vouchers",
-      icon: AlertCircle,
-      tone: "royal" as const,
-    },
-    {
-      label: "Vouchers Issued",
-      value: String(totalCount),
-      hint: "Across all billing cycles",
+      label: "Total billed",
+      value: formatPKR(totals.billed),
+      hint: `${allInvoices.length} invoices`,
       icon: FileText,
       tone: "navy" as const,
     },
     {
-      label: "Overdue Notices",
-      value: String(overdueCount),
-      hint: "Requires follow-up calls",
+      label: "Collected",
+      value: formatPKR(totals.paid),
+      hint: `${recovery}% recovery rate`,
+      progress: recovery,
+      icon: Wallet,
+      tone: "emerald" as const,
+    },
+    {
+      label: "Outstanding",
+      value: formatPKR(outstanding),
+      hint: "Unpaid and partially paid challans",
       icon: AlertCircle,
-      tone: "navy" as const,
+      tone: "gold" as const,
+    },
+    {
+      label: "Overdue",
+      value: formatPKR(totals.overdue),
+      hint: "Past the grace period",
+      icon: AlertCircle,
+      tone: "rose" as const,
     },
   ];
 
+  const exportQuery = new URLSearchParams({
+    format: "xlsx",
+    ...(branchFilter ? { branchId: branchFilter } : {}),
+    ...(monthFilter ? { month: monthFilter } : {}),
+  }).toString();
+
   return (
-    <div className="space-y-8">
-      {/* Page Title */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-serif text-2xl font-bold text-navy">
-            Financial & Fee Tracking
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Automated fee challan generation, payment tracking, and printable bank vouchers.
-          </p>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Finance"
+        title="Fees, challans & recovery"
+        description="Issue monthly challans, record full or partial payments, apply concessions and track every rupee against a student ledger."
+        actions={
+          <>
+            {canWrite && (
+              <HeaderLink href="/fees/new" tone="gold">
+                <Plus className="h-4 w-4" /> New challan
+              </HeaderLink>
+            )}
+            <HeaderLink href="/finance/collections" tone="outline">
+              Collection reports
+            </HeaderLink>
+            <HeaderLink href={`/bulk/print/challans${monthFilter ? `?month=${encodeURIComponent(monthFilter)}` : ""}`} tone="outline">
+              <Printer className="h-4 w-4" /> Batch print
+            </HeaderLink>
+          </>
+        }
+      />
 
-      <AnalyticsCards items={cards} />
+      <StatGrid items={stats} />
 
-      {/* Generation Bar & Filters */}
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Challan Generator */}
-        <div className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="font-serif text-base font-bold text-navy flex items-center gap-2 mb-2">
-            <Sparkles className="h-4 w-4 text-gold" />
-            Bulk Challan Engine
-          </h2>
-          <p className="text-xs text-slate-500 mb-4">
-            Issue monthly fee vouchers for active students in a single click.
-          </p>
-
-          <form
-            action={async (formData) => {
-              "use server";
-              await generateMonthlyChallans(formData);
-            }}
-            className="space-y-3 text-xs"
+        {canWrite && (
+          <SectionCard
+            className="lg:col-span-5"
+            title="Generate monthly challans"
+            description="Creates one challan per active student that does not already have one for that month."
           >
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">Billing Month</label>
+            <form
+              action={async (formData) => {
+                "use server";
+                const result = await generateMonthlyChallans(formData);
+                flashResult(
+                  "/fees",
+                  result,
+                  `${result.created ?? 0} challans created, ${result.skipped ?? 0} already existed`
+                );
+              }}
+              className="space-y-3"
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Billing month
+                  </span>
+                  <input
+                    name="month"
+                    defaultValue={monthFilter || monthLabel()}
+                    required
+                    placeholder="November 2026"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Due date
+                  </span>
+                  <input
+                    type="date"
+                    name="dueDate"
+                    required
+                    defaultValue={new Date(new Date().getFullYear(), new Date().getMonth(), 10)
+                      .toISOString()
+                      .slice(0, 10)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Class (optional)
+                  </span>
+                  <select name="className" defaultValue={classFilter} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    <option value="">All classes</option>
+                    {classes.map((row) => (
+                      <option key={row.className} value={row.className}>
+                        {row.className}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {user.role === "SUPER_ADMIN" && (
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Campus
+                    </span>
+                    <select name="branchId" defaultValue={branchFilter} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                      <option value="">All campuses</option>
+                      {branches.map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <SubmitButton pendingLabel="Generating…">
+                <Sparkles className="h-4 w-4" /> Generate challans
+              </SubmitButton>
+            </form>
+
+            <form
+              action={async (formData) => {
+                "use server";
+                const result = await applyLateFees(formData);
+                flashResult("/fees", result, `${result.updated ?? 0} invoices re-priced with late fees`);
+              }}
+              className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-4"
+            >
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Late fee run (month)
+                </span>
+                <input
+                  name="month"
+                  defaultValue={monthFilter}
+                  placeholder="All months"
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </label>
+              <SubmitButton variant="outline" pendingLabel="Calculating…">
+                Recalculate late fees
+              </SubmitButton>
+            </form>
+          </SectionCard>
+        )}
+
+        <SectionCard
+          className={canWrite ? "lg:col-span-7" : "lg:col-span-12"}
+          title="Filter the ledger"
+          description="Narrow the voucher list by status, month, class or student."
+        >
+          <form method="GET" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Search</span>
+              <input
+                name="q"
+                defaultValue={search}
+                placeholder="Challan, name or roll"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Status</span>
+              <select name="status" defaultValue={statusFilter} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                <option value="">All statuses</option>
+                <option value="PAID">Paid</option>
+                <option value="PARTIAL">Partial</option>
+                <option value="PENDING">Pending</option>
+                <option value="OVERDUE">Overdue</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Month</span>
               <input
                 name="month"
-                defaultValue="November-2026"
-                required
-                className="w-full rounded-md border border-slate-300 p-2 text-xs focus:ring-1 focus:ring-royal"
+                defaultValue={monthFilter}
+                placeholder="e.g. October"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">Due Date</label>
-              <input
-                type="date"
-                name="dueDate"
-                defaultValue="2026-11-15"
-                required
-                className="w-full rounded-md border border-slate-300 p-2 text-xs focus:ring-1 focus:ring-royal"
-              />
-            </div>
-            <input type="hidden" name="academicYear" value="2026-27" />
-
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-navy py-2 font-semibold text-white hover:bg-navy/90 text-xs shadow-sm transition"
-            >
-              Generate Monthly Challans
-            </button>
-          </form>
-        </div>
-
-        {/* Filter controls */}
-        <div className="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-between">
-          <div>
-            <h2 className="font-serif text-base font-bold text-navy mb-2">Filter Records</h2>
-            <p className="text-xs text-slate-500 mb-4">Filter fee ledger by billing status or campus.</p>
-          </div>
-
-          <form method="GET" className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Status</label>
-              <select
-                name="status"
-                defaultValue={statusFilter || ""}
-                className="w-full rounded-md border border-slate-300 p-2 text-xs"
-              >
-                <option value="">All Statuses</option>
-                <option value="PAID">PAID</option>
-                <option value="PENDING">PENDING</option>
-                <option value="OVERDUE">OVERDUE</option>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Class</span>
+              <select name="className" defaultValue={classFilter} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                <option value="">All classes</option>
+                {classes.map((row) => (
+                  <option key={row.className} value={row.className}>
+                    {row.className}
+                  </option>
+                ))}
               </select>
-            </div>
-
+            </label>
             {user.role === "SUPER_ADMIN" && (
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Campus</label>
-                <select
-                  name="branchId"
-                  defaultValue={branchFilter || ""}
-                  className="w-full rounded-md border border-slate-300 p-2 text-xs"
-                >
-                  <option value="">All Campuses</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Campus</span>
+                <select name="branchId" defaultValue={branchFilter} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                  <option value="">All campuses</option>
+                  {branches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
                     </option>
                   ))}
                 </select>
-              </div>
+              </label>
             )}
-
             <div className="flex items-end gap-2">
-              <button
-                type="submit"
-                className="w-full rounded-lg bg-royal py-2 font-semibold text-white text-xs hover:bg-blue-700 transition"
-              >
-                Apply Filter
+              <button type="submit" className="rounded-lg bg-royal px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+                Apply
               </button>
-              <Link
-                href="/fees"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50"
-              >
+              <Link href="/fees" className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50">
                 Reset
               </Link>
             </div>
           </form>
-        </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4 text-xs">
+            <span className="font-semibold uppercase tracking-wide text-slate-500">Export</span>
+            <a
+              href={`/api/export/fees?${exportQuery}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" /> Excel
+            </a>
+            <a
+              href={`/api/export/fees?${exportQuery.replace("xlsx", "csv")}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" /> CSV
+            </a>
+            <a
+              href={`/api/export/payments?${exportQuery.replace("xlsx", "csv")}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" /> Payments
+            </a>
+          </div>
+
+          {canWrite && (
+            <form
+              action={async (formData) => {
+                "use server";
+                const result = await sendFeeReminder(formData);
+                flashResult("/fees", result, `${result.created ?? 0} reminders queued`);
+              }}
+              className="mt-3 flex flex-wrap items-end gap-2"
+            >
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Reminder month
+                </span>
+                <input
+                  name="month"
+                  defaultValue={monthFilter}
+                  placeholder="All unpaid"
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Channel</span>
+                <select name="channel" className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                  <option value="SMS">SMS</option>
+                  <option value="WHATSAPP">WhatsApp</option>
+                  <option value="EMAIL">Email</option>
+                </select>
+              </label>
+              <SubmitButton variant="outline" pendingLabel="Queueing…">
+                <Send className="h-3.5 w-3.5" /> Queue reminders
+              </SubmitButton>
+            </form>
+          )}
+        </SectionCard>
       </div>
 
-      {/* Ledger Table */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="border-b border-slate-200 px-6 py-4">
-          <h2 className="font-serif text-lg font-bold text-navy">Fee Vouchers Ledger</h2>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase font-semibold text-slate-500">
-              <tr>
-                <th className="px-5 py-3">Challan #</th>
-                <th className="px-5 py-3">Student & Roll</th>
-                <th className="px-5 py-3">Class</th>
-                <th className="px-5 py-3">Month</th>
-                <th className="px-5 py-3">Total Payable</th>
-                <th className="px-5 py-3">Due Date</th>
-                <th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {invoices.length === 0 ? (
+      <SectionCard title="Fee voucher ledger" description={`${invoices.length} invoices in the current view`} padded={false}>
+        {invoices.length === 0 ? (
+          <EmptyState
+            title="No fee invoices found"
+            description="Adjust the filters, or generate monthly challans for the active student roster."
+            action={canWrite ? <HeaderLink href="/fees/new" tone="navy">Issue a challan</HeaderLink> : undefined}
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1000px] text-left text-sm">
+              <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
                 <tr>
-                  <td colSpan={8} className="px-5 py-10 text-center text-slate-400">
-                    No fee invoices found. Click &quot;Generate Monthly Challans&quot; above to issue vouchers.
-                  </td>
+                  <th className="px-4 py-3">Challan</th>
+                  <th className="px-4 py-3">Student</th>
+                  <th className="px-4 py-3">Month</th>
+                  <th className="px-4 py-3 text-right">Net</th>
+                  <th className="px-4 py-3 text-right">Paid</th>
+                  <th className="px-4 py-3 text-right">Balance</th>
+                  <th className="px-4 py-3">Due</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
-              ) : (
-                invoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-slate-50">
-                    <td className="px-5 py-3 font-mono text-xs font-semibold text-navy">
-                      {inv.challanNo}
-                    </td>
-                    <td className="px-5 py-3">
-                      <p className="font-medium text-navy text-sm">
-                        {inv.student.firstName} {inv.student.lastName}
-                      </p>
-                      <p className="text-xs text-slate-400">Roll: {inv.student.rollNumber}</p>
-                    </td>
-                    <td className="px-5 py-3 text-xs text-slate-600">
-                      {inv.student.className} ({inv.student.section})
-                    </td>
-                    <td className="px-5 py-3 text-xs font-medium text-slate-700">
-                      {inv.month}
-                    </td>
-                    <td className="px-5 py-3 font-mono font-semibold text-navy">
-                      {formatPKR(inv.amount)}
-                    </td>
-                    <td className="px-5 py-3 text-xs text-slate-500">
-                      {formatDate(inv.dueDate)}
-                    </td>
-                    <td className="px-5 py-3">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          inv.status === "PAID"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : inv.status === "OVERDUE"
-                            ? "bg-red-100 text-red-800"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {inv.status}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        {inv.status !== "PAID" && (
-                          <form
-                            action={async () => {
-                              "use server";
-                              await markFeePaid(inv.id);
-                            }}
-                          >
-                            <button
-                              type="submit"
-                              className="rounded bg-emerald-600 px-2 py-1 text-xs font-semibold text-white hover:bg-emerald-700 transition"
-                            >
-                              Mark Paid
-                            </button>
-                          </form>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {invoices.map((invoice) => {
+                  const paid = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
+                  const net =
+                    invoice.tuition + invoice.lab + invoice.exam + invoice.other - invoice.discount + invoice.lateFee;
+                  const balance = Math.max(0, net - paid);
+                  return (
+                    <tr key={invoice.id} className="align-top hover:bg-slate-50/60">
+                      <td className="px-4 py-3">
+                        <p className="font-mono text-xs font-semibold text-navy">{invoice.challanNo}</p>
+                        {invoice.receiptNo && (
+                          <p className="font-mono text-[10px] text-emerald-600">{invoice.receiptNo}</p>
                         )}
-                        <Link
-                          href={`/fees/${inv.id}`}
-                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          <Printer className="h-3 w-3" /> Voucher
+                      </td>
+                      <td className="px-4 py-3">
+                        <Link href={`/students/${invoice.studentId}`} className="text-sm font-medium text-navy hover:text-cyan-600">
+                          {invoice.student.firstName} {invoice.student.lastName}
                         </Link>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                        <p className="text-[11px] text-slate-500">
+                          Roll {invoice.student.rollNumber} • {invoice.student.className} {invoice.student.section}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">{invoice.month}</td>
+                      <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-navy">{formatPKR(net)}</td>
+                      <td className="px-4 py-3 text-right font-mono text-xs text-emerald-700">{formatPKR(paid)}</td>
+                      <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-rose-700">
+                        {formatPKR(balance)}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-500">{formatDate(invoice.dueDate)}</td>
+                      <td className="px-4 py-3">
+                        <StatusPill status={invoice.status} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <Link
+                            href={`/fees/${invoice.id}`}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <Printer className="h-3 w-3" /> Challan
+                          </Link>
+                          <Link
+                            href={`/fees/ledger/${invoice.studentId}`}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <BookOpen className="h-3 w-3" /> Ledger
+                          </Link>
+                          {canCollect && balance > 0 && (
+                            <details className="relative">
+                              <summary className="cursor-pointer list-none rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700">
+                                Collect
+                              </summary>
+                              <form
+                                action={async (formData) => {
+                                  "use server";
+                                  const result = await recordPayment(formData);
+                                  flashResult("/fees", result, result.message ?? "Payment recorded");
+                                }}
+                                className={cn(
+                                  "mt-2 w-56 space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-lg",
+                                  "absolute right-0 z-10"
+                                )}
+                              >
+                                <input type="hidden" name="invoiceId" value={invoice.id} />
+                                <label className="block">
+                                  <span className="mb-0.5 block text-[10px] font-semibold uppercase text-slate-500">Amount</span>
+                                  <input
+                                    name="amount"
+                                    type="number"
+                                    min="1"
+                                    max={balance}
+                                    defaultValue={balance}
+                                    required
+                                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                                  />
+                                </label>
+                                <label className="block">
+                                  <span className="mb-0.5 block text-[10px] font-semibold uppercase text-slate-500">Method</span>
+                                  <select name="method" className="w-full rounded border border-slate-300 px-2 py-1 text-xs">
+                                    <option value="CASH">Cash</option>
+                                    <option value="BANK">Bank transfer</option>
+                                    <option value="CHEQUE">Cheque</option>
+                                    <option value="ONLINE">Online / 1Link</option>
+                                  </select>
+                                </label>
+                                <label className="block">
+                                  <span className="mb-0.5 block text-[10px] font-semibold uppercase text-slate-500">Reference</span>
+                                  <input name="reference" placeholder="Optional" className="w-full rounded border border-slate-300 px-2 py-1 text-xs" />
+                                </label>
+                                <label className="flex items-center gap-1.5 text-[10px] text-slate-600">
+                                  <input type="checkbox" name="notify" defaultChecked className="h-3 w-3" /> Notify guardian
+                                </label>
+                                <SubmitButton variant="success" size="sm" className="w-full" pendingLabel="Saving…">
+                                  Record payment
+                                </SubmitButton>
+                              </form>
+                            </details>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionCard>
     </div>
   );
 }

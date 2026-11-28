@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
+import dynamic from "next/dynamic";
 import { DM_Sans, Playfair_Display } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { school } from "@/lib/school";
 import "./globals.css";
+
+const EagleIntro = dynamic(
+  () => import("@/components/three/eagle-intro").then((mod) => mod.EagleIntro),
+  { ssr: false }
+);
 
 const dmSans = DM_Sans({
   subsets: ["latin"],
@@ -26,7 +32,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body className={`${dmSans.variable} ${playfair.variable} font-sans antialiased`}>
-        <Providers>{children}</Providers>
+        <Providers>
+          <EagleIntro />
+          {children}
+        </Providers>
       </body>
     </html>
   );

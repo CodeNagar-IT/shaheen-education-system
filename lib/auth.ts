@@ -2,9 +2,10 @@ import { getServerSession, type NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
+import { landingFor, ROLE_LABELS, type Role } from "@/lib/rbac";
 
 export const authOptions: NextAuthOptions = {
-  session: { strategy: "jwt" },
+  session: { strategy: "jwt", maxAge: 60 * 60 * 12 },
   pages: { signIn: "/login" },
   providers: [
     CredentialsProvider({
@@ -19,7 +20,7 @@ export const authOptions: NextAuthOptions = {
           where: { email: credentials.email.toLowerCase().trim() },
           include: { branch: true, student: true },
         });
-        if (!user) return null;
+        if (!user || !user.active) return null;
         const valid = await bcrypt.compare(credentials.password, user.password);
         if (!valid) return null;
         return {
@@ -38,10 +39,16 @@ export const authOptions: NextAuthOptions = {
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
-        token.role = (user as { role?: string }).role;
-        token.branchId = (user as { branchId?: string | null }).branchId;
-        token.branchName = (user as { branchName?: string | null }).branchName;
-        token.studentId = (user as { studentId?: string | null }).studentId;
+        const typed = user as {
+          role?: string;
+          branchId?: string | null;
+          branchName?: string | null;
+          studentId?: string | null;
+        };
+        token.role = typed.role;
+        token.branchId = typed.branchId ?? null;
+        token.branchName = typed.branchName ?? null;
+        token.studentId = typed.studentId ?? null;
       }
       return token;
     },
@@ -55,6 +62,12 @@ export const authOptions: NextAuthOptions = {
       }
       return session;
     },
+    async redirect({ url, baseUrl }) {
+      // Relative callbacks are honoured; otherwise fall back to the role landing page.
+      if (url.startsWith("/")) return `${baseUrl}${url}`;
+      if (url.startsWith(baseUrl)) return url;
+      return baseUrl;
+    },
   },
 };
 
@@ -63,9 +76,15 @@ export function getSession() {
 }
 
 export function canManageBranch(role: string) {
-  return role === "SUPER_ADMIN" || role === "BRANCH_ADMIN";
+  return role === "SUPER_ADMIN" || role === "PRINCIPAL" || role === "BRANCH_ADMIN";
 }
 
 export function isStaff(role: string) {
-  return ["SUPER_ADMIN", "BRANCH_ADMIN", "TEACHER"].includes(role);
+  return ["SUPER_ADMIN", "PRINCIPAL", "BRANCH_ADMIN", "ACCOUNTANT", "TEACHER"].includes(role);
 }
+
+export function roleLabel(role: string) {
+  return ROLE_LABELS[role as Role] ?? role;
+}
+
+export { landingFor };

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#064e3b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="75%" cy="25%" r="55%">
+      <stop offset="0%" stop-color="#fde047" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#064e3b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect width="800" height="500" fill="url(#glow)"/>
+  <g stroke="rgba(255,255,255,0.06)" stroke-width="1">
+    <path d="M0 100 H800 M0 200 H800 M0 300 H800 M0 400 H800"/>
+    <path d="M160 0 V500 M320 0 V500 M480 0 V500 M640 0 V500"/>
+  </g>
+  <circle cx="620" cy="140" r="88" fill="none" stroke="#fde047" stroke-width="2" stroke-opacity="0.5"/>
+  <circle cx="620" cy="140" r="64" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.5"/>
+  <path d="M585 152 L620 112 L655 152 L620 138 Z" fill="#fde047" fill-opacity="0.85"/>
+  <text x="56" y="340" fill="#fde047" font-family="system-ui,sans-serif" font-size="16" font-weight="700" letter-spacing="4">SHAHEEN EDUCATION SYSTEM</text>
+  <text x="56" y="392" fill="#ffffff" font-family="Georgia,serif" font-size="38" font-weight="700">Qirat & Cultural Day</text>
+  <text x="56" y="432" fill="#cbd5e1" font-family="system-ui,sans-serif" font-size="20">Character & Eloquence</text>
+</svg>

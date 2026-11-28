@@ -46,7 +46,17 @@ const fallbackBranches = [
 ];
 
 export default async function ContactPage() {
-  let branches: any[] = [];
+  let branches: Array<{
+    id: string;
+    name: string;
+    code: string;
+    address: string;
+    city: string;
+    phone: string;
+    email: string;
+    whatsapp: string;
+    isMain: boolean;
+  }> = [];
   try {
     branches = await prisma.branch.findMany({
       orderBy: { isMain: "desc" },

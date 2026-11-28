@@ -26,7 +26,7 @@ const fallbackBranches = [
 ];
 
 export default async function AdmissionsPage() {
-  let branches: any[] = [];
+  let branches: Awaited<ReturnType<typeof prisma.branch.findMany>> = [];
   try {
     branches = await prisma.branch.findMany({ orderBy: { isMain: "desc" } });
   } catch (error) {

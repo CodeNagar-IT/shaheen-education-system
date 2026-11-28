@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { MapPin, Phone, Mail, MessageCircle, ExternalLink, ShieldCheck, Sparkles } from "lucide-react";
+import { MapPin, Phone, Mail, MessageCircle, ExternalLink, ShieldCheck } from "lucide-react";
 import { whatsappLink } from "@/lib/utils";
 
 type Branch = {

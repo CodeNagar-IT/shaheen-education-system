@@ -2,9 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { formatLongDate } from "@/lib/utils";
 import { Emblem } from "@/components/public/emblem";
-import { Printer, ArrowLeft, Award, ShieldCheck, CheckCircle2 } from "lucide-react";
+import { Printer, ArrowLeft, ShieldCheck } from "lucide-react";
 
 interface ReportCardProps {
   student: {
@@ -37,9 +36,12 @@ interface ReportCardProps {
     grade: string;
     remarks: string | null;
   }>;
+  /** Where the back arrow points — staff go to /results, guardians to the portal. */
+  backHref?: string;
+  hideToolbar?: boolean;
 }
 
-export function ReportCardTemplate({ student, exam, results }: ReportCardProps) {
+export function ReportCardTemplate({ student, exam, results, backHref = "/results", hideToolbar = false }: ReportCardProps) {
   const totalObtained = results.reduce((acc, r) => acc + r.marks, 0);
   const totalMax = results.reduce((acc, r) => acc + r.maxMarks, 0);
   const overallPct = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : 0;
@@ -58,10 +60,11 @@ export function ReportCardTemplate({ student, exam, results }: ReportCardProps) 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       {/* Action Header - hidden during print */}
+      {!hideToolbar && (
       <div className="no-print flex items-center justify-between rounded-2xl border border-cyan-500/20 bg-slate-900/90 backdrop-blur-xl p-4 shadow-xl text-white">
         <div className="flex items-center gap-3">
           <Link
-            href="/results"
+            href={backHref}
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-cyan-400 transition"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -88,6 +91,7 @@ export function ReportCardTemplate({ student, exam, results }: ReportCardProps) 
           <Printer className="h-4 w-4" /> Print Certificate
         </button>
       </div>
+      )}
 
       {/* Official Report Card Printable Document */}
       <div className="print-sheet relative bg-white p-8 md:p-10 border-4 border-double border-slate-800 rounded-3xl shadow-2xl text-slate-900 text-sm overflow-hidden">

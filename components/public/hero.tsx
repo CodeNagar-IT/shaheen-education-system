@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -9,20 +10,25 @@ import {
   MapPin,
   TrendingUp,
   Users,
-  ShieldCheck,
-  CheckCircle2,
-  GraduationCap,
   Activity,
   Layers,
   ChevronRight,
+  RotateCcw,
 } from "lucide-react";
 import { Emblem } from "@/components/public/emblem";
+import { SpatialCard } from "@/components/three/spatial-motion";
+
+const Hero3DCanvas = dynamic(
+  () => import("@/components/three/hero-3d-canvas").then((mod) => mod.Hero3DCanvas),
+  { ssr: false }
+);
 
 export function Hero() {
   const [activeTab, setActiveTab] = useState<"parent" | "teacher" | "admin">("admin");
 
   return (
     <section className="relative overflow-hidden cyber-bg text-white py-16 lg:py-24 border-b border-white/10">
+      <Hero3DCanvas />
       {/* Cyber Grid & Ambient Glow Orbs */}
       <div className="absolute inset-0 cyber-grid opacity-30 pointer-events-none" />
       <div className="absolute -top-40 -left-40 h-96 w-96 rounded-full bg-cyan-600/20 blur-[120px] pointer-events-none animate-pulse" />
@@ -88,24 +94,26 @@ export function Hero() {
             className="lg:col-span-5 flex flex-col items-center lg:items-start text-center lg:text-left space-y-6"
           >
             {/* Real Logo Showcase with Radial Cyber Halo */}
-            <div className="relative group p-4 rounded-3xl glass-card neon-glow-cyan border border-cyan-500/30">
-              <div className="absolute inset-0 rounded-3xl bg-gradient-to-tr from-cyan-500/10 via-transparent to-emerald-500/10 opacity-70 group-hover:opacity-100 transition-opacity" />
-              <div className="relative flex flex-col sm:flex-row items-center gap-5">
-                <Emblem className="h-28 w-28 sm:h-32 sm:w-32" glow priority />
-                <div className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">
-                    Official Institutional Seal
-                  </span>
-                  <h3 className="font-serif text-xl font-bold text-white leading-tight">
-                    Shaheen Education System
-                  </h3>
-                  <p className="text-xs text-gold font-medium">Muzaffarabad • Established 2009</p>
-                  <p className="text-[11px] text-slate-300 italic pt-1">
-                    &ldquo;Nurturing disciplined intellect & character&rdquo;
-                  </p>
+            <SpatialCard className="group w-full rounded-3xl">
+              <div className="relative p-4 rounded-3xl glass-card neon-glow-cyan border border-cyan-500/30">
+                <div className="absolute inset-0 rounded-3xl bg-gradient-to-tr from-cyan-500/10 via-transparent to-emerald-500/10 opacity-70 group-hover:opacity-100 transition-opacity" />
+                <div className="relative flex flex-col sm:flex-row items-center gap-5">
+                  <Emblem className="h-28 w-28 sm:h-32 sm:w-32" glow priority />
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">
+                      Official Institutional Seal
+                    </span>
+                    <h3 className="font-serif text-xl font-bold text-white leading-tight">
+                      Shaheen Education System
+                    </h3>
+                    <p className="text-xs text-gold font-medium">Muzaffarabad • Established 2009</p>
+                    <p className="text-[11px] text-slate-300 italic pt-1">
+                      &ldquo;Nurturing disciplined intellect & character&rdquo;
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+            </SpatialCard>
 
             {/* Quick Metrics Pills */}
             <div className="grid grid-cols-2 gap-3 w-full max-w-md">
@@ -143,6 +151,14 @@ export function Hero() {
                 <MapPin className="h-3.5 w-3.5 text-gold" />
                 Explore Campuses
               </Link>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("shaheen:replay-intro"))}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3 font-semibold text-xs uppercase tracking-wider text-slate-200 hover:border-gold/50 hover:bg-white/10 hover:text-gold transition"
+              >
+                <RotateCcw className="h-3.5 w-3.5 text-cyan-400" />
+                Replay 3D Eagle
+              </button>
             </div>
           </motion.div>
 
@@ -153,6 +169,7 @@ export function Hero() {
             transition={{ duration: 0.7, delay: 0.15 }}
             className="lg:col-span-7"
           >
+            <SpatialCard depth={6} className="group rounded-3xl">
             <div className="relative rounded-3xl border border-cyan-500/30 bg-[#070D1F]/90 p-5 sm:p-6 shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-2xl">
               {/* Mockup Window Chrome */}
               <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
@@ -346,6 +363,7 @@ export function Hero() {
                 )}
               </AnimatePresence>
             </div>
+            </SpatialCard>
           </motion.div>
         </div>
       </div>

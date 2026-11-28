@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireUser, branchScope } from "@/lib/session-guard";
+import { requirePermission, branchScope } from "@/lib/session-guard";
 import { prisma } from "@/lib/db";
 import { saveMarks } from "@/app/actions/results";
 import {
@@ -17,7 +17,7 @@ export default async function ResultsPage({
 }: {
   searchParams: { examId?: string; className?: string };
 }) {
-  const user = await requireUser();
+  const user = await requirePermission("results.read");
   const scope = branchScope(user);
 
   const exams = await prisma.exam.findMany({

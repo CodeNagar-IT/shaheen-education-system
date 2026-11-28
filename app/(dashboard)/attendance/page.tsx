@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser, branchScope } from "@/lib/session-guard";
+import { requirePermission, branchScope } from "@/lib/session-guard";
 import { prisma } from "@/lib/db";
 import { saveAttendance } from "@/app/actions/attendance";
 import { formatDate } from "@/lib/utils";
@@ -19,7 +19,7 @@ export default async function AttendancePage({
 }: {
   searchParams: { date?: string; className?: string };
 }) {
-  const user = await requireUser();
+  const user = await requirePermission("attendance.read");
   const scope = branchScope(user);
 
   const todayStr = new Date().toISOString().split("T")[0];

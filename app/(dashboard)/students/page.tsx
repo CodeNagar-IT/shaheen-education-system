@@ -1,4 +1,4 @@
-import { requireUser, branchScope } from "@/lib/session-guard";
+import { requirePermission, branchScope } from "@/lib/session-guard";
 import { prisma } from "@/lib/db";
 import { AnalyticsCards } from "@/components/dashboard/analytics-cards";
 import Link from "next/link";
@@ -25,7 +25,7 @@ export default async function StudentsPage({
 }: {
   searchParams: { search?: string; branch?: string };
 }) {
-  const user = await requireUser();
+  const user = await requirePermission("students.read");
   const scope = branchScope(user);
 
   const search = searchParams.search?.trim() ?? "";

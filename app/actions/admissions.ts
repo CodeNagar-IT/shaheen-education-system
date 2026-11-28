@@ -5,6 +5,11 @@ import path from "path";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { trackingCode } from "@/lib/utils";
+import { requirePermission } from "@/lib/session-guard";
+import { recordAudit } from "@/lib/audit";
+import { normalisePhone, queueNotification, renderTemplate } from "@/lib/notifications";
+
+const APPLICATION_STATUSES = ["SUBMITTED", "UNDER_REVIEW", "APPROVED", "REJECTED"] as const;
 
 export async function submitAdmission(formData: FormData) {
   const applicantName = String(formData.get("applicantName") ?? "").trim();
@@ -28,17 +33,22 @@ export async function submitAdmission(formData: FormData) {
   let documentName: string | undefined;
   let documentUrl: string | undefined;
   if (file && file.size > 0) {
-    const bytes = Buffer.from(await file.arrayBuffer());
-    const safe = `${Date.now()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
-    const dir = path.join(process.cwd(), "public", "uploads", "admissions");
-    await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, safe), bytes);
     documentName = file.name;
-    documentUrl = `/uploads/admissions/${safe}`;
+    try {
+      const bytes = Buffer.from(await file.arrayBuffer());
+      const safe = `${Date.now()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
+      const dir = path.join(process.cwd(), "public", "uploads", "admissions");
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, safe), bytes);
+      documentUrl = `/uploads/admissions/${safe}`;
+    } catch {
+      // Read-only serverless filesystem fallback: record filename without failing submission
+      documentUrl = undefined;
+    }
   }
 
   const code = trackingCode();
-  await prisma.admissionApplication.create({
+  const created = await prisma.admissionApplication.create({
     data: {
       trackingCode: code,
       applicantName,
@@ -58,7 +68,33 @@ export async function submitAdmission(formData: FormData) {
     },
   });
 
+  try {
+    const to = email || normalisePhone(phone);
+    if (to) {
+      const rendered = renderTemplate("admission-update", {
+        applicantName,
+        trackingCode: code,
+        classApplied,
+        status: "SUBMITTED",
+        notes: "Your application has been received by the Admissions Desk.",
+      });
+      await queueNotification({
+        channel: email ? "EMAIL" : "SMS",
+        template: "admission-update",
+        to,
+        recipientName: applicantName,
+        subject: rendered.subject,
+        body: rendered.body,
+        relatedType: "AdmissionApplication",
+        relatedId: created.id,
+      });
+    }
+  } catch {
+    /* confirmation notification is best-effort */
+  }
+
   revalidatePath("/applications");
+  revalidatePath("/notifications");
   return { ok: true as const, trackingCode: code };
 }
 
@@ -71,9 +107,66 @@ export async function trackAdmission(code: string) {
 }
 
 export async function updateApplicationStatus(id: string, status: string, notes?: string) {
-  await prisma.admissionApplication.update({
+  const user = await requirePermission("admissions.write");
+  const normalizedStatus = status.trim().toUpperCase();
+  if (!(APPLICATION_STATUSES as readonly string[]).includes(normalizedStatus)) {
+    return { ok: false as const, error: "Invalid application status." };
+  }
+
+  const existing = await prisma.admissionApplication.findUnique({ where: { id } });
+  if (!existing) return { ok: false as const, error: "Application not found." };
+  if (user.role !== "SUPER_ADMIN" && user.branchId && existing.branchId !== user.branchId) {
+    return { ok: false as const, error: "That application belongs to another campus." };
+  }
+
+  const trimmedNotes = notes?.trim() || null;
+  const updated = await prisma.admissionApplication.update({
     where: { id },
-    data: { status, notes },
+    data: {
+      status: normalizedStatus,
+      notes: trimmedNotes ?? existing.notes,
+      decisionNotes: trimmedNotes ?? existing.decisionNotes,
+      reviewedById: user.id,
+      reviewedAt: new Date(),
+    },
   });
+
+  await recordAudit({
+    action: "admission.status",
+    entity: "AdmissionApplication",
+    entityId: id,
+    summary: `Updated ${existing.trackingCode} (${existing.applicantName}) from ${existing.status} to ${normalizedStatus}`,
+    before: { status: existing.status, decisionNotes: existing.decisionNotes },
+    after: { status: updated.status, decisionNotes: updated.decisionNotes, reviewedById: user.id },
+  });
+
+  try {
+    const to = existing.email || normalisePhone(existing.phone);
+    if (to) {
+      const rendered = renderTemplate("admission-update", {
+        applicantName: existing.applicantName,
+        trackingCode: existing.trackingCode,
+        classApplied: existing.classApplied,
+        status: normalizedStatus.replace(/_/g, " "),
+        notes: trimmedNotes ? `Note: ${trimmedNotes}` : "",
+      });
+      await queueNotification({
+        channel: existing.email ? "EMAIL" : "SMS",
+        template: "admission-update",
+        to,
+        recipientName: existing.applicantName,
+        subject: rendered.subject,
+        body: rendered.body,
+        relatedType: "AdmissionApplication",
+        relatedId: id,
+        createdById: user.id,
+      });
+    }
+  } catch {
+    /* notification failure must not revert the decision */
+  }
+
   revalidatePath("/applications");
+  revalidatePath("/notifications");
+  return { ok: true as const };
 }

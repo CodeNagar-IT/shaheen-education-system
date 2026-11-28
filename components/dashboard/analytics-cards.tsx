@@ -8,7 +8,7 @@ export function AnalyticsCards({
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {items.map((item, idx) => {
+      {items.map((item) => {
         const Icon = item.icon;
         return (
           <div

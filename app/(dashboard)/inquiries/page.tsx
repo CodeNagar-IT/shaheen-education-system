@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser, branchScope } from "@/lib/session-guard";
+import { requirePermission, branchScope } from "@/lib/session-guard";
 import { prisma } from "@/lib/db";
 import { formatDate, whatsappLink } from "@/lib/utils";
 import { updateInquiryStatus } from "@/app/actions/inquiries";
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 };
 
 export default async function InquiriesPage() {
-  const user = await requireUser();
+  const user = await requirePermission("inquiries.read");
   const scope = branchScope(user);
 
   const inquiries = await prisma.inquiry.findMany({

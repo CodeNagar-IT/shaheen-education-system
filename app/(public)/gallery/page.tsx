@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { Camera, Image as ImageIcon, Sparkles } from "lucide-react";
+import { SpatialCard, SpatialReveal } from "@/components/three/spatial-motion";
 
 export const dynamic = "force-dynamic";
 
@@ -9,47 +10,63 @@ export const metadata: Metadata = {
   description: "Explore our state-of-the-art facilities, campus events, sports days, and student achievements.",
 };
 
+const LOCAL_GALLERY_FALLBACKS = [
+  "/images/campus/assembly.svg",
+  "/images/campus/science-lab.svg",
+  "/images/campus/montessori.svg",
+  "/images/campus/sports-gala.svg",
+  "/images/campus/library-hour.svg",
+  "/images/campus/qirat-contest.svg",
+];
+
+function resolveLocalGalleryImage(url: string, index: number): string {
+  if (!url || url.startsWith("http://") || url.startsWith("https://")) {
+    return LOCAL_GALLERY_FALLBACKS[index % LOCAL_GALLERY_FALLBACKS.length];
+  }
+  return url;
+}
+
 const defaultGallery = [
   {
     id: "g1",
     title: "Annual Sports Gala & Athletics",
     category: "Sports",
-    imageUrl: "https://images.unsplash.com/photo-1517649763962-0c623066013b?auto=format&fit=crop&w=800&q=80",
+    imageUrl: "/images/campus/sports-gala.svg",
     caption: "Students participating in annual track events and team sports at Upper Chattar grounds.",
   },
   {
     id: "g2",
     title: "High-Tech STEM & Science Laboratory",
     category: "Facilities",
-    imageUrl: "https://images.unsplash.com/photo-1581093458791-9f3c3900df4b?auto=format&fit=crop&w=800&q=80",
+    imageUrl: "/images/campus/science-lab.svg",
     caption: "Modern physics and chemistry apparatus fostering hands-on discovery and research.",
   },
   {
     id: "g3",
     title: "Academic Excellence & Awards Ceremony",
     category: "Academic",
-    imageUrl: "https://images.unsplash.com/photo-1523580494863-6f3031224c94?auto=format&fit=crop&w=800&q=80",
+    imageUrl: "/images/campus/assembly.svg",
     caption: "Honoring top achievers in BISE matriculation and internal assessments.",
   },
   {
     id: "g4",
     title: "Interactive Smart Classrooms",
     category: "Facilities",
-    imageUrl: "https://images.unsplash.com/photo-1580582932707-520aed937b7b?auto=format&fit=crop&w=800&q=80",
+    imageUrl: "/images/campus/library-hour.svg",
     caption: "Spacious, multimedia-equipped learning environments supporting collaborative pedagogy.",
   },
   {
     id: "g5",
     title: "Cultural Day & Speech Competition",
     category: "Events",
-    imageUrl: "https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=800&q=80",
+    imageUrl: "/images/campus/qirat-contest.svg",
     caption: "Fostering leadership, bilingual eloquence, and character development in every child.",
   },
   {
     id: "g6",
     title: "Montessori Early Years Activity Center",
     category: "Academic",
-    imageUrl: "https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=800&q=80",
+    imageUrl: "/images/campus/montessori.svg",
     caption: "Sensorial play, phonetics, and motor-skill enhancement under certified facilitators.",
   },
 ];
@@ -111,32 +128,33 @@ export default async function GalleryPage() {
         </div>
 
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:shadow-lg hover:-translate-y-1"
-            >
-              <div className="relative aspect-[16/10] overflow-hidden bg-slate-100">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={item.imageUrl}
-                  alt={item.title}
-                  className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                  loading="lazy"
-                />
-                <span className="absolute top-3 left-3 rounded-md bg-navy/80 backdrop-blur-md px-2.5 py-1 text-xs font-semibold text-gold border border-white/10">
-                  {item.category}
-                </span>
-              </div>
-              <div className="p-5">
-                <h3 className="font-serif text-lg font-bold text-navy group-hover:text-royal transition-colors">
-                  {item.title}
-                </h3>
-                <p className="mt-2 text-sm text-slate-600 line-clamp-2 leading-relaxed">
-                  {item.caption}
-                </p>
-              </div>
-            </div>
+          {items.map((item, idx) => (
+            <SpatialReveal key={item.id} delay={idx * 0.05}>
+              <SpatialCard depth={7} className="group h-full rounded-2xl">
+                <div className="h-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:shadow-lg">
+                  <div className="relative aspect-[16/10] overflow-hidden bg-slate-900">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={resolveLocalGalleryImage(item.imageUrl, idx)}
+                      alt={item.title}
+                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                      loading="lazy"
+                    />
+                    <span className="absolute top-3 left-3 rounded-md bg-navy/80 backdrop-blur-md px-2.5 py-1 text-xs font-semibold text-gold border border-white/10">
+                      {item.category}
+                    </span>
+                  </div>
+                  <div className="p-5">
+                    <h3 className="font-serif text-lg font-bold text-navy group-hover:text-royal transition-colors">
+                      {item.title}
+                    </h3>
+                    <p className="mt-2 text-sm text-slate-600 line-clamp-2 leading-relaxed">
+                      {item.caption}
+                    </p>
+                  </div>
+                </div>
+              </SpatialCard>
+            </SpatialReveal>
           ))}
         </div>
       </section>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Emblem } from "@/components/public/emblem";
 import { school } from "@/lib/school";
-import { Mail, MapPin, Phone, ShieldCheck, ExternalLink, Heart } from "lucide-react";
+import { Mail, MapPin, Phone, ShieldCheck, ExternalLink } from "lucide-react";
 
 export function SiteFooter() {
   return (

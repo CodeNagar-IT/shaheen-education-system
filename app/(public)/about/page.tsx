@@ -7,35 +7,51 @@ import { Quote } from "lucide-react";
 
 export const metadata: Metadata = { title: "About & Director's Message" };
 
+const LOCAL_FACULTY_FALLBACKS = [
+  "/images/campus/faculty-1.svg",
+  "/images/campus/faculty-2.svg",
+  "/images/campus/faculty-3.svg",
+  "/images/campus/faculty-4.svg",
+  "/images/campus/faculty-5.svg",
+  "/images/campus/faculty-6.svg",
+];
+
+function resolveLocalFacultyImage(url: string, index: number): string {
+  if (!url || url.startsWith("http://") || url.startsWith("https://")) {
+    return LOCAL_FACULTY_FALLBACKS[index % LOCAL_FACULTY_FALLBACKS.length];
+  }
+  return url;
+}
+
 const defaultFaculty = [
   {
     id: "f1",
-    name: "Prof. Dr. Khalid Mahmood",
-    title: "Director & Principal",
-    subject: "Educational Leadership",
-    bio: "Over 20 years leading academic institutions, fostering science research and character building.",
-    imageUrl: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80",
+    name: "Mrs. Farzana Bibi",
+    title: "Principal, Main Campus",
+    subject: "School Leadership",
+    bio: "Twenty years in girls' and co-education leadership with a focus on pastoral care.",
+    imageUrl: "/images/campus/faculty-1.svg",
   },
   {
     id: "f2",
-    name: "Mrs. Farzana Bibi",
-    title: "Headmistress",
-    subject: "Languages & Humanities",
-    bio: "Dedicated pedagogical expert overseeing primary and secondary school pastoral care.",
-    imageUrl: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80",
+    name: "Sir Tahir Mehmood",
+    title: "Head of Science",
+    subject: "Physics & Chemistry",
+    bio: "BISE examiner and mentor for pre-engineering aspirants.",
+    imageUrl: "/images/campus/faculty-2.svg",
   },
   {
     id: "f3",
-    name: "Sir Ahmed Raza",
-    title: "Senior Science Master",
-    subject: "Physics & Mathematics",
-    bio: "Specialist in STEM pedagogy and BISE matriculation board preparation.",
-    imageUrl: "https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80",
+    name: "Ms. Hina Aftab",
+    title: "Montessori Directress",
+    subject: "Early Years",
+    bio: "AMI-oriented practitioner who designed the SES playgroup programme.",
+    imageUrl: "/images/campus/faculty-3.svg",
   },
 ];
 
 export default async function AboutPage() {
-  let faculty: any[] = [];
+  let faculty: Awaited<ReturnType<typeof prisma.faculty.findMany>> = [];
   try {
     faculty = await prisma.faculty.findMany();
   } catch (error) {
@@ -92,10 +108,10 @@ export default async function AboutPage() {
         <h2 className="font-serif text-3xl text-navy">Faculty showcase</h2>
         <p className="mt-2 text-slate-600">Subject specialists and pastoral leaders of the Main Campus.</p>
         <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {displayFaculty.map((f) => (
+          {displayFaculty.map((f, idx) => (
             <article key={f.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={f.imageUrl} alt={f.name} className="h-52 w-full object-cover" />
+              <img src={resolveLocalFacultyImage(f.imageUrl, idx)} alt={f.name} className="h-52 w-full object-cover" />
               <div className="p-5">
                 <h3 className="font-semibold text-navy">{f.name}</h3>
                 <p className="text-sm text-royal">{f.title}</p>

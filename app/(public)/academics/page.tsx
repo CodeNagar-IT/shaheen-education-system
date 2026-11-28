@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
-import { curriculumLevels, school } from "@/lib/school";
+import { curriculumLevels } from "@/lib/school";
 import {
   BookOpen,
   Calendar,
@@ -43,7 +43,7 @@ const calendarEvents = [
 ];
 
 export default async function AcademicsPage() {
-  let academicResources: any[] = [];
+  let academicResources: Awaited<ReturnType<typeof prisma.academicResource.findMany>> = [];
   try {
     academicResources = await prisma.academicResource.findMany({
       orderBy: { academicYear: "desc" },
