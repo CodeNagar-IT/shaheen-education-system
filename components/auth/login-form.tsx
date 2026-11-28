@@ -1,8 +1,9 @@
 "use client";
 
-import { signIn } from "next-auth/react";
+import { getSession, signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { landingFor } from "@/lib/rbac";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,13 +28,26 @@ export function LoginForm() {
     e.preventDefault();
     setPending(true);
     setError(null);
-    const res = await signIn("credentials", { email, password, redirect: false });
-    setPending(false);
+    const res = await signIn("credentials", {
+      email: email.trim().toLowerCase(),
+      password,
+      redirect: false,
+    });
     if (res?.error) {
+      setPending(false);
       setError("Invalid credentials. Please verify your email and password.");
       return;
     }
-    router.push(params.get("callbackUrl") || "/admin");
+    const callbackUrl = params.get("callbackUrl");
+    if (callbackUrl) {
+      setPending(false);
+      router.push(callbackUrl);
+      router.refresh();
+      return;
+    }
+    const session = await getSession();
+    setPending(false);
+    router.push(landingFor(session?.user?.role));
     router.refresh();
   }
 

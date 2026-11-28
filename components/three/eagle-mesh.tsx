@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
@@ -9,367 +9,555 @@ interface EagleFlightProps {
   progressRef: React.MutableRefObject<number>;
 }
 
-const GOLD = "#eab308";
-const GOLD_BRIGHT = "#fde047";
-const CYAN = "#22d3ee";
-const OBSIDIAN = "#0f172a";
-const SLATE_FEATHER = "#1e293b";
-const EMERALD = "#10b981";
+// Natural golden eagle & dark slate-gold heraldic palette
+const FEATHER_DARK = "#24160e";
+const FEATHER_MID = "#382316";
+const FEATHER_WARM = "#5c3c24";
+const CROWN_GOLD = "#9c6f3c";
+const CROWN_HIGHLIGHT = "#bc8d52";
+const BARRING_CREAM = "#cfc0a8";
+const BEAK_HORN = "#1d222b";
+const GOLD_CERE = "#d4a024";
+const EYE_AMBER = "#eab308";
+const TALON_BLACK = "#101318";
+const SHIELD_SLATE = "#151a24";
+const SHIELD_GOLD = "#c89f44";
+const SHIELD_GOLD_BRIGHT = "#dfb962";
+
+function createCloudTexture(): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 126);
+  grad.addColorStop(0, "rgba(148, 168, 196, 0.28)");
+  grad.addColorStop(0.45, "rgba(92, 114, 146, 0.14)");
+  grad.addColorStop(1, "rgba(15, 23, 42, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createShieldGeometries() {
+  // Classic heraldic heater shield centered so top rim is at y = 0
+  const bodyShape = new THREE.Shape();
+  bodyShape.moveTo(-0.76, 0);
+  bodyShape.lineTo(0.76, 0);
+  bodyShape.quadraticCurveTo(0.76, -0.78, 0, -1.36);
+  bodyShape.quadraticCurveTo(-0.76, -0.78, -0.76, 0);
+
+  const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
+    depth: 0.12,
+    bevelEnabled: true,
+    bevelThickness: 0.03,
+    bevelSize: 0.025,
+    bevelSegments: 3,
+    curveSegments: 24,
+  });
+  bodyGeo.translate(0, 0, -0.06);
+
+  // Outer gold border frame
+  const outerRim = new THREE.Shape();
+  outerRim.moveTo(-0.72, -0.03);
+  outerRim.lineTo(0.72, -0.03);
+  outerRim.quadraticCurveTo(0.71, -0.74, 0, -1.29);
+  outerRim.quadraticCurveTo(-0.71, -0.74, -0.72, -0.03);
+
+  const innerCut = new THREE.Path();
+  innerCut.moveTo(-0.62, -0.11);
+  innerCut.lineTo(0.62, -0.11);
+  innerCut.quadraticCurveTo(0.61, -0.69, 0, -1.18);
+  innerCut.quadraticCurveTo(-0.61, -0.69, -0.62, -0.11);
+  outerRim.holes.push(innerCut);
+
+  const rimGeo = new THREE.ExtrudeGeometry(outerRim, {
+    depth: 0.035,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.01,
+    bevelSegments: 2,
+    curveSegments: 24,
+  });
+  rimGeo.translate(0, 0, 0.07);
+
+  // Inner geometric Y-crest left & right wings
+  const leftCrest = new THREE.Shape();
+  leftCrest.moveTo(-0.52, -0.19);
+  leftCrest.lineTo(-0.1, -0.19);
+  leftCrest.lineTo(-0.04, -0.35);
+  leftCrest.lineTo(-0.04, -1.04);
+  leftCrest.quadraticCurveTo(-0.46, -0.68, -0.52, -0.19);
+
+  const leftHole = new THREE.Path();
+  leftHole.moveTo(-0.41, -0.28);
+  leftHole.lineTo(-0.17, -0.28);
+  leftHole.lineTo(-0.12, -0.39);
+  leftHole.lineTo(-0.12, -0.88);
+  leftHole.quadraticCurveTo(-0.38, -0.61, -0.41, -0.28);
+  leftCrest.holes.push(leftHole);
+
+  const rightCrest = new THREE.Shape();
+  rightCrest.moveTo(0.52, -0.19);
+  rightCrest.lineTo(0.1, -0.19);
+  rightCrest.lineTo(0.04, -0.35);
+  rightCrest.lineTo(0.04, -1.04);
+  rightCrest.quadraticCurveTo(0.46, -0.68, 0.52, -0.19);
+
+  const rightHole = new THREE.Path();
+  rightHole.moveTo(0.41, -0.28);
+  rightHole.lineTo(0.17, -0.28);
+  rightHole.lineTo(0.12, -0.39);
+  rightHole.lineTo(0.12, -0.88);
+  rightHole.quadraticCurveTo(0.38, -0.61, 0.41, -0.28);
+  rightCrest.holes.push(rightHole);
+
+  const crestExtrude = {
+    depth: 0.03,
+    bevelEnabled: true,
+    bevelThickness: 0.01,
+    bevelSize: 0.008,
+    bevelSegments: 2,
+    curveSegments: 16,
+  };
+  const leftCrestGeo = new THREE.ExtrudeGeometry(leftCrest, crestExtrude);
+  leftCrestGeo.translate(0, 0, 0.072);
+  const rightCrestGeo = new THREE.ExtrudeGeometry(rightCrest, crestExtrude);
+  rightCrestGeo.translate(0, 0, 0.072);
+
+  return { bodyGeo, rimGeo, leftCrestGeo, rightCrestGeo };
+}
 
 export function EagleFlightScene({ progressRef }: EagleFlightProps) {
   const eagleRef = useRef<THREE.Group>(null);
   const leftInnerWingRef = useRef<THREE.Group>(null);
+  const leftMidWingRef = useRef<THREE.Group>(null);
   const leftOuterWingRef = useRef<THREE.Group>(null);
   const rightInnerWingRef = useRef<THREE.Group>(null);
+  const rightMidWingRef = useRef<THREE.Group>(null);
   const rightOuterWingRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
-  const talonsRef = useRef<THREE.Group>(null);
-  const pedestalRef = useRef<THREE.Group>(null);
-  const shockwaveRef = useRef<THREE.Mesh>(null);
-  const haloRef = useRef<THREE.Mesh>(null);
-  const trailRef = useRef<THREE.Points>(null);
+  const legsRef = useRef<THREE.Group>(null);
+  const shieldRef = useRef<THREE.Group>(null);
+  const cloudsRef = useRef<THREE.Group>(null);
 
-  // Curved aerial banking trajectory leading directly onto the emblem perch
+  const shieldGeos = useMemo(() => createShieldGeometries(), []);
+  const cloudTexture = useMemo(() => createCloudTexture(), []);
+
+  useEffect(() => {
+    return () => {
+      shieldGeos.bodyGeo.dispose();
+      shieldGeos.rimGeo.dispose();
+      shieldGeos.leftCrestGeo.dispose();
+      shieldGeos.rightCrestGeo.dispose();
+      cloudTexture?.dispose();
+    };
+  }, [shieldGeos, cloudTexture]);
+
+  // Steady aerial descent straight toward the centered shield perch
   const flightCurve = useMemo(
     () =>
       new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-8.5, 4.2, -10.5),
-        new THREE.Vector3(-3.8, 2.8, -5.2),
-        new THREE.Vector3(2.9, 1.9, -2.4),
-        new THREE.Vector3(1.1, 1.05, 0.35),
-        new THREE.Vector3(0, 0.56, 0),
+        new THREE.Vector3(-0.35, 2.7, -11.5),
+        new THREE.Vector3(-0.18, 2.0, -6.2),
+        new THREE.Vector3(0.1, 1.35, -2.5),
+        new THREE.Vector3(0.03, 0.85, -0.55),
+        new THREE.Vector3(0, 0.44, 0.06),
       ]),
     []
   );
 
-  // Particle dust + wingtip wake geometry
-  const particleData = useMemo(() => {
-    const count = 90;
-    const positions = new Float32Array(count * 3);
-    const seeds = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 14;
-      positions[i * 3 + 1] = (Math.random() - 0.5) * 8;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 10 - 2;
-      seeds[i] = Math.random();
-    }
-    return { count, positions, seeds };
-  }, []);
+  const cloudLayers = useMemo(
+    () => [
+      { pos: [-3.6, 1.9, -6.5] as [number, number, number], scale: 8.5, speed: 0.09, opacity: 0.45 },
+      { pos: [3.4, 0.8, -5.8] as [number, number, number], scale: 7.5, speed: -0.07, opacity: 0.4 },
+      { pos: [-2.2, -1.6, -4.6] as [number, number, number], scale: 9.2, speed: 0.06, opacity: 0.5 },
+      { pos: [2.8, -1.9, -5.2] as [number, number, number], scale: 8.0, speed: -0.05, opacity: 0.42 },
+      { pos: [0, 0.2, -7.2] as [number, number, number], scale: 11.0, speed: 0.03, opacity: 0.35 },
+    ],
+    []
+  );
 
   useFrame((state, delta) => {
     const t = Math.min(1, Math.max(0, progressRef.current));
     const clock = state.clock.getElapsedTime();
 
-    // Smoothly advance eagle along flight curve until touchdown (t = 0.78)
+    // Flight ends at t = 0.78 when talons touch the shield rim
     const flightT = Math.min(1, t / 0.78);
-    const easedFlight = 1 - Math.pow(1 - flightT, 2.35);
+    const easedFlight = 1 - Math.pow(1 - flightT, 2.15);
+
+    const isFlaring = t > 0.48 && t <= 0.8;
+    const isLanded = t > 0.78;
+    const flareWeight = THREE.MathUtils.smoothstep(t, 0.45, 0.68) * (1 - THREE.MathUtils.smoothstep(t, 0.76, 0.88));
+    const foldFactor = THREE.MathUtils.smoothstep(t, 0.77, 0.94);
 
     if (eagleRef.current) {
       const pos = flightCurve.getPointAt(easedFlight);
       eagleRef.current.position.copy(pos);
 
-      if (flightT < 0.98) {
-        const lookAhead = flightCurve.getPointAt(Math.min(1, easedFlight + 0.02));
-        const dir = new THREE.Vector3().subVectors(lookAhead, pos).normalize();
-        const yaw = Math.atan2(dir.x, dir.z);
-        const pitch = -Math.asin(THREE.MathUtils.clamp(dir.y, -0.9, 0.9));
-        // Dynamic bank angle through the turn
-        const bank = Math.sin(flightT * Math.PI * 1.45) * 0.62 * (1 - flightT * 0.65);
-
-        eagleRef.current.rotation.set(pitch * 0.55, yaw, bank);
+      if (t <= 0.78) {
+        // Gliding forward pitch -> upright flaring brake pitch
+        const glidePitch = THREE.MathUtils.lerp(0.28, -0.22, flareWeight);
+        const bank = Math.sin(flightT * Math.PI) * 0.06;
+        eagleRef.current.rotation.set(glidePitch, 0, bank);
       } else {
-        // Settle proudly facing camera with slight heroic poise
-        const settle = Math.min(1, (t - 0.76) / 0.16);
-        eagleRef.current.rotation.x = THREE.MathUtils.lerp(eagleRef.current.rotation.x, 0.08, delta * 6);
-        eagleRef.current.rotation.y = THREE.MathUtils.lerp(eagleRef.current.rotation.y, 0.0, delta * 6);
-        eagleRef.current.rotation.z = THREE.MathUtils.lerp(eagleRef.current.rotation.z, 0, delta * 6);
-        eagleRef.current.position.y = 0.56 + Math.sin(clock * 2.2) * 0.015 * settle;
+        // Settle upright perched atop the shield rim
+        eagleRef.current.rotation.x = THREE.MathUtils.lerp(eagleRef.current.rotation.x, 0.04, delta * 8);
+        eagleRef.current.rotation.y = THREE.MathUtils.lerp(eagleRef.current.rotation.y, 0, delta * 8);
+        eagleRef.current.rotation.z = THREE.MathUtils.lerp(eagleRef.current.rotation.z, 0, delta * 8);
+        eagleRef.current.position.y = 0.44 + Math.sin(clock * 2.0) * 0.008 * foldFactor;
       }
     }
 
-    // Articulated wingbeat: strong strokes in flight -> flare brake -> folded heroic rest
-    const flapFreq = 11.5;
-    const isFlaring = t > 0.64 && t <= 0.82;
-    const isLanded = t > 0.82;
-    const flapAmp = isLanded ? 0.03 : isFlaring ? 0.55 : 0.72;
-    const flap = Math.sin(clock * flapFreq) * flapAmp;
-    const outerLag = Math.sin(clock * flapFreq - 0.7) * (flapAmp * 0.65);
-
-    const foldFactor = isLanded ? Math.min(1, (t - 0.82) / 0.14) : 0;
+    // Wing articulation: graceful glide arch -> broad braking flap -> tight shoulder fold
+    const flapCycle = Math.sin(clock * 8.5);
+    const flareFlap = Math.sin(clock * 12.0) * 0.34 * flareWeight;
+    const glideArch = 0.14 + Math.sin(clock * 3.4) * 0.08 * (1 - flareWeight);
 
     if (leftInnerWingRef.current && rightInnerWingRef.current) {
-      const innerZ = THREE.MathUtils.lerp(flap + 0.12, -0.68, foldFactor);
-      const innerY = THREE.MathUtils.lerp(0, 0.45, foldFactor);
-      leftInnerWingRef.current.rotation.z = innerZ;
-      leftInnerWingRef.current.rotation.y = innerY;
-      rightInnerWingRef.current.rotation.z = -innerZ;
-      rightInnerWingRef.current.rotation.y = -innerY;
+      const flightZ = glideArch + flareFlap;
+      const flightY = THREE.MathUtils.lerp(-0.12, 0.18, flareWeight);
+      const flightX = THREE.MathUtils.lerp(0.08, 0.48, flareWeight);
+
+      const innerZ = THREE.MathUtils.lerp(flightZ, -0.98, foldFactor);
+      const innerY = THREE.MathUtils.lerp(flightY, -0.32, foldFactor);
+      const innerX = THREE.MathUtils.lerp(flightX, 0.26, foldFactor);
+
+      leftInnerWingRef.current.rotation.set(innerX, innerY, innerZ);
+      rightInnerWingRef.current.rotation.set(innerX, -innerY, -innerZ);
+    }
+
+    if (leftMidWingRef.current && rightMidWingRef.current) {
+      const midFlightZ = -0.26 + flapCycle * 0.09 * (1 - foldFactor) + flareFlap * 0.4;
+      const midZ = THREE.MathUtils.lerp(midFlightZ, -0.45, foldFactor);
+      const midY = THREE.MathUtils.lerp(0, -0.28, foldFactor);
+      leftMidWingRef.current.rotation.set(0, midY, midZ);
+      rightMidWingRef.current.rotation.set(0, -midY, -midZ);
     }
 
     if (leftOuterWingRef.current && rightOuterWingRef.current) {
-      const outerZ = THREE.MathUtils.lerp(outerLag, -0.55, foldFactor);
-      leftOuterWingRef.current.rotation.z = outerZ;
-      rightOuterWingRef.current.rotation.z = -outerZ;
+      const outerFlightZ = -0.32 + Math.sin(clock * 8.5 - 0.6) * 0.12 * (1 - foldFactor);
+      const outerZ = THREE.MathUtils.lerp(outerFlightZ, -0.28, foldFactor);
+      leftOuterWingRef.current.rotation.set(0, 0, outerZ);
+      rightOuterWingRef.current.rotation.set(0, 0, -outerZ);
     }
 
-    // Tail fan flares wide during landing flare
+    // Tail fan spreads wide during flare brake and narrows slightly when perched
     if (tailRef.current) {
-      const flareScale = isFlaring ? 1.32 : 1.0;
-      tailRef.current.scale.x = THREE.MathUtils.lerp(tailRef.current.scale.x, flareScale, delta * 7);
-      tailRef.current.rotation.x = isFlaring ? -0.35 : -0.1;
-    }
-
-    // Head tracks forward then looks squarely toward the viewer
-    if (headRef.current) {
-      headRef.current.rotation.y = isLanded ? Math.sin(clock * 1.1) * 0.08 : 0;
-      headRef.current.rotation.x = isLanded ? -0.05 : 0.12;
-    }
-
-    // Talons extend right before touchdown
-    if (talonsRef.current) {
-      const extend = t > 0.58 && t < 0.86 ? 1 : 0.45;
-      talonsRef.current.rotation.x = THREE.MathUtils.lerp(
-        talonsRef.current.rotation.x,
-        extend * 0.35,
-        delta * 8
+      const tailSpread = isFlaring ? 1.28 : isLanded ? 0.88 : 0.96;
+      tailRef.current.scale.x = THREE.MathUtils.lerp(tailRef.current.scale.x, tailSpread, delta * 7);
+      tailRef.current.rotation.x = THREE.MathUtils.lerp(
+        tailRef.current.rotation.x,
+        isFlaring ? -0.38 : isLanded ? -0.58 : -0.12,
+        delta * 6
       );
     }
 
-    // Emblem pedestal rises and locks into view as the eagle approaches
-    if (pedestalRef.current) {
-      const rise = THREE.MathUtils.smoothstep(t, 0.18, 0.72);
-      pedestalRef.current.position.y = THREE.MathUtils.lerp(-2.2, -0.55, rise);
-      pedestalRef.current.rotation.y = (1 - rise) * 1.4 + Math.sin(clock * 0.6) * 0.08;
-      pedestalRef.current.scale.setScalar(0.65 + rise * 0.35);
+    // Head stays locked forward with subtle alertness once perched
+    if (headRef.current) {
+      headRef.current.rotation.y = isLanded ? Math.sin(clock * 0.9) * 0.06 : 0;
+      headRef.current.rotation.x = THREE.MathUtils.lerp(
+        headRef.current.rotation.x,
+        isLanded ? -0.02 : 0.08,
+        delta * 6
+      );
     }
 
-    // Touchdown shockwave ring at t >= 0.76
-    if (shockwaveRef.current) {
-      const burst = Math.max(0, Math.min(1, (t - 0.76) / 0.22));
-      const scale = 0.4 + burst * 3.8;
-      shockwaveRef.current.scale.setScalar(scale);
-      const mat = shockwaveRef.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = burst > 0 ? Math.max(0, (1 - burst) * 0.75) : 0;
+    // Feathered legs & talons tuck in flight, reach forward for flare, and lock onto shield rim
+    if (legsRef.current) {
+      const legPitch = isLanded ? 0.05 : isFlaring ? -0.45 : 0.35;
+      legsRef.current.rotation.x = THREE.MathUtils.lerp(legsRef.current.rotation.x, legPitch, delta * 8);
     }
 
-    // Orbital halo ring around emblem
-    if (haloRef.current) {
-      haloRef.current.rotation.z = clock * 0.5;
+    // Shield rises subtly from below into center and absorbs a slight touchdown weight dip
+    if (shieldRef.current) {
+      const shieldRise = THREE.MathUtils.smoothstep(t, 0.05, 0.6);
+      const impactDip =
+        t > 0.77 ? Math.sin(Math.min(1, (t - 0.77) / 0.18) * Math.PI) * -0.05 : 0;
+      shieldRef.current.position.y = THREE.MathUtils.lerp(-0.9, -0.18, shieldRise) + impactDip;
+      shieldRef.current.rotation.x = impactDip * 1.2;
+      shieldRef.current.scale.setScalar(0.84 + shieldRise * 0.16);
     }
 
-    // Subtle floating starlight
-    if (trailRef.current) {
-      trailRef.current.rotation.y = clock * 0.04;
+    // Slow moody cloud drift
+    if (cloudsRef.current) {
+      cloudsRef.current.children.forEach((child, i) => {
+        const layer = cloudLayers[i];
+        if (!layer) return;
+        child.position.x = layer.pos[0] + Math.sin(clock * 0.25 + i) * 0.45 + clock * layer.speed * 0.25;
+      });
     }
   });
 
-  const featherOffsets = [0, 1, 2, 3, 4];
+  const primaryIndices = [0, 1, 2, 3, 4, 5, 6];
+  const secondaryIndices = [0, 1, 2, 3, 4];
+  const tailSlots = [-3, -2, -1, 0, 1, 2, 3];
 
   return (
     <>
-      <ambientLight intensity={0.65} />
-      <directionalLight position={[5, 8, 6]} intensity={1.8} color="#fffbeb" />
-      <pointLight position={[-4, 3, 4]} intensity={2.2} color={CYAN} distance={14} />
-      <pointLight position={[3, -1, 3]} intensity={1.6} color={GOLD} distance={12} />
+      {/* Moody slate sky & warm golden rim lighting */}
+      <ambientLight intensity={0.48} color="#8fa8c8" />
+      <directionalLight position={[1.8, 5.5, 4.5]} intensity={1.6} color="#fff7e6" />
+      <directionalLight position={[-2.5, 3.2, -3.5]} intensity={2.4} color="#ffd07b" />
+      <pointLight position={[0, 2.2, -1.8]} intensity={2.1} color="#f59e0b" distance={10} />
+      <pointLight position={[0, -2.0, 2.8]} intensity={0.85} color="#64748b" distance={9} />
 
-      {/* Ambient spatial starfield */}
-      <points ref={trailRef}>
-        <bufferGeometry>
-          <bufferAttribute
-            attach="attributes-position"
-            count={particleData.count}
-            array={particleData.positions}
-            itemSize={3}
-          />
-        </bufferGeometry>
-        <pointsMaterial size={0.06} color={CYAN} transparent opacity={0.6} sizeAttenuation />
-      </points>
+      {/* Drifting soft clouds */}
+      <group ref={cloudsRef}>
+        {cloudTexture &&
+          cloudLayers.map((layer, idx) => (
+            <mesh key={idx} position={layer.pos}>
+              <planeGeometry args={[layer.scale, layer.scale]} />
+              <meshBasicMaterial
+                map={cloudTexture}
+                transparent
+                opacity={layer.opacity}
+                depthWrite={false}
+              />
+            </mesh>
+          ))}
+      </group>
 
-      {/* Sculpted 3D Shaheen Emblem Pedestal */}
-      <group ref={pedestalRef} position={[0, -0.55, 0]}>
-        {/* Outer Gold Crest Ring */}
-        <mesh rotation={[Math.PI / 2 - 0.18, 0, 0]}>
-          <torusGeometry args={[1.35, 0.075, 20, 64]} />
-          <meshStandardMaterial color={GOLD} metalness={0.85} roughness={0.2} emissive={GOLD} emissiveIntensity={0.25} />
+      {/* Dark Slate & Gold Heraldic Shield Emblem */}
+      <group ref={shieldRef} position={[0, -0.18, 0]}>
+        <mesh geometry={shieldGeos.bodyGeo}>
+          <meshStandardMaterial color={SHIELD_SLATE} metalness={0.35} roughness={0.58} />
         </mesh>
-
-        {/* Inner Cyan Tech Ring */}
-        <mesh ref={haloRef} rotation={[Math.PI / 2 - 0.18, 0, 0]} position={[0, 0.05, 0]}>
-          <torusGeometry args={[1.08, 0.03, 16, 48]} />
-          <meshStandardMaterial color={CYAN} metalness={0.6} roughness={0.25} emissive={CYAN} emissiveIntensity={0.75} />
+        <mesh geometry={shieldGeos.rimGeo}>
+          <meshStandardMaterial color={SHIELD_GOLD} metalness={0.82} roughness={0.28} />
         </mesh>
-
-        {/* Crest Medallion Disc */}
-        <mesh rotation={[-0.18, 0, 0]} position={[0, -0.02, 0]}>
-          <cylinderGeometry args={[1.02, 1.06, 0.12, 48]} />
-          <meshStandardMaterial color={OBSIDIAN} metalness={0.5} roughness={0.35} />
+        <mesh geometry={shieldGeos.leftCrestGeo}>
+          <meshStandardMaterial color={SHIELD_GOLD_BRIGHT} metalness={0.85} roughness={0.25} />
         </mesh>
-
-        {/* Perch Bar */}
-        <mesh position={[0, 0.92, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.045, 0.045, 1.3, 16]} />
-          <meshStandardMaterial color={GOLD_BRIGHT} metalness={0.9} roughness={0.15} />
-        </mesh>
-
-        {/* Touchdown Shockwave */}
-        <mesh ref={shockwaveRef} rotation={[Math.PI / 2 - 0.18, 0, 0]} position={[0, 0.92, 0]}>
-          <ringGeometry args={[0.75, 0.9, 48]} />
-          <meshBasicMaterial color={CYAN} transparent opacity={0} side={THREE.DoubleSide} />
+        <mesh geometry={shieldGeos.rightCrestGeo}>
+          <meshStandardMaterial color={SHIELD_GOLD_BRIGHT} metalness={0.85} roughness={0.25} />
         </mesh>
       </group>
 
-      {/* Sculpted 3D Shaheen Eagle */}
-      <group ref={eagleRef} scale={0.72}>
-        {/* Aerodynamic Torso */}
-        <mesh rotation={[0.38, 0, 0]} scale={[0.52, 0.56, 1.05]}>
+      {/* Sculpted Golden Eagle */}
+      <group ref={eagleRef} scale={0.78}>
+        {/* Muscular Chest & Mantle */}
+        <mesh position={[0, 0.04, 0.06]} rotation={[0.32, 0, 0]} scale={[0.42, 0.46, 0.72]}>
           <sphereGeometry args={[0.68, 24, 24]} />
-          <meshStandardMaterial color={OBSIDIAN} metalness={0.45} roughness={0.35} />
+          <meshStandardMaterial color={FEATHER_DARK} roughness={0.75} metalness={0.08} />
+        </mesh>
+        {/* Layered Breast Plumage */}
+        <mesh position={[0, -0.04, 0.24]} rotation={[0.4, 0, 0]} scale={[0.34, 0.36, 0.46]}>
+          <sphereGeometry args={[0.62, 20, 20]} />
+          <meshStandardMaterial color={FEATHER_MID} roughness={0.78} metalness={0.05} />
+        </mesh>
+        {/* Shoulder Mantle Collar */}
+        <mesh position={[0, 0.24, 0.16]} rotation={[0.2, 0, 0]} scale={[0.44, 0.24, 0.38]}>
+          <sphereGeometry args={[0.58, 18, 18]} />
+          <meshStandardMaterial color={FEATHER_WARM} roughness={0.72} metalness={0.06} />
         </mesh>
 
-        {/* Golden Breast Shield */}
-        <mesh position={[0, -0.06, 0.34]} rotation={[0.45, 0, 0]} scale={[0.38, 0.42, 0.55]}>
-          <sphereGeometry args={[0.55, 20, 20]} />
-          <meshStandardMaterial color={GOLD} metalness={0.75} roughness={0.25} emissive={GOLD} emissiveIntensity={0.18} />
-        </mesh>
-
-        {/* Neck & Crowned Head */}
-        <group ref={headRef} position={[0, 0.36, 0.58]}>
-          {/* Neck */}
-          <mesh position={[0, -0.08, -0.06]} rotation={[0.55, 0, 0]}>
-            <cylinderGeometry args={[0.18, 0.25, 0.42, 18]} />
-            <meshStandardMaterial color={SLATE_FEATHER} metalness={0.4} roughness={0.4} />
+        {/* Golden-Tawny Head & Neck */}
+        <group ref={headRef} position={[0, 0.42, 0.32]}>
+          {/* Tawny Neck Ruff */}
+          <mesh position={[0, -0.1, -0.04]} rotation={[0.38, 0, 0]}>
+            <cylinderGeometry args={[0.17, 0.24, 0.34, 18]} />
+            <meshStandardMaterial color={CROWN_GOLD} roughness={0.68} metalness={0.08} />
           </mesh>
-          {/* Head */}
-          <mesh position={[0, 0.12, 0.08]} scale={[0.85, 0.9, 1.08]}>
-            <sphereGeometry args={[0.23, 20, 20]} />
-            <meshStandardMaterial color="#f8fafc" metalness={0.2} roughness={0.35} />
+          {/* Head Skull */}
+          <mesh position={[0, 0.08, 0.04]} scale={[0.88, 0.88, 1.05]}>
+            <sphereGeometry args={[0.21, 20, 20]} />
+            <meshStandardMaterial color={CROWN_HIGHLIGHT} roughness={0.62} metalness={0.08} />
           </mesh>
-          {/* Crest Plume */}
-          <mesh position={[0, 0.27, -0.05]} rotation={[-0.7, 0, 0]}>
-            <coneGeometry args={[0.09, 0.26, 8]} />
-            <meshStandardMaterial color={GOLD} metalness={0.7} roughness={0.25} />
+          {/* Fierce Brow Ridges */}
+          <mesh position={[-0.09, 0.14, 0.16]} rotation={[0.15, -0.25, -0.18]} scale={[0.11, 0.035, 0.08]}>
+            <boxGeometry args={[1, 1, 1]} />
+            <meshStandardMaterial color={CROWN_GOLD} roughness={0.65} />
           </mesh>
-          {/* Hooked Golden Beak */}
-          <mesh position={[0, 0.06, 0.32]} rotation={[Math.PI / 2 + 0.28, 0, 0]}>
-            <coneGeometry args={[0.085, 0.26, 10]} />
-            <meshStandardMaterial color={GOLD_BRIGHT} metalness={0.85} roughness={0.18} emissive={GOLD} emissiveIntensity={0.25} />
+          <mesh position={[0.09, 0.14, 0.16]} rotation={[0.15, 0.25, 0.18]} scale={[0.11, 0.035, 0.08]}>
+            <boxGeometry args={[1, 1, 1]} />
+            <meshStandardMaterial color={CROWN_GOLD} roughness={0.65} />
           </mesh>
-          {/* Glowing Cyan Eyes */}
-          <mesh position={[-0.14, 0.15, 0.2]}>
-            <sphereGeometry args={[0.036, 12, 12]} />
-            <meshStandardMaterial color={CYAN} emissive={CYAN} emissiveIntensity={2.2} />
+          {/* Golden Cere */}
+          <mesh position={[0, 0.07, 0.23]} rotation={[Math.PI / 2 + 0.15, 0, 0]}>
+            <cylinderGeometry args={[0.062, 0.078, 0.07, 12]} />
+            <meshStandardMaterial color={GOLD_CERE} roughness={0.38} metalness={0.25} />
           </mesh>
-          <mesh position={[0.14, 0.15, 0.2]}>
-            <sphereGeometry args={[0.036, 12, 12]} />
-            <meshStandardMaterial color={CYAN} emissive={CYAN} emissiveIntensity={2.2} />
+          {/* Curved Dark-Horn Beak */}
+          <mesh position={[0, 0.04, 0.31]} rotation={[Math.PI / 2 + 0.35, 0, 0]}>
+            <coneGeometry args={[0.062, 0.18, 10]} />
+            <meshStandardMaterial color={BEAK_HORN} roughness={0.28} metalness={0.45} />
+          </mesh>
+          {/* Amber-Gold Eyes with Dark Pupils */}
+          <mesh position={[-0.105, 0.1, 0.17]}>
+            <sphereGeometry args={[0.034, 12, 12]} />
+            <meshStandardMaterial color={EYE_AMBER} roughness={0.2} metalness={0.15} />
+          </mesh>
+          <mesh position={[-0.108, 0.1, 0.198]}>
+            <sphereGeometry args={[0.017, 10, 10]} />
+            <meshStandardMaterial color="#050505" roughness={0.1} />
+          </mesh>
+          <mesh position={[0.105, 0.1, 0.17]}>
+            <sphereGeometry args={[0.034, 12, 12]} />
+            <meshStandardMaterial color={EYE_AMBER} roughness={0.2} metalness={0.15} />
+          </mesh>
+          <mesh position={[0.108, 0.1, 0.198]}>
+            <sphereGeometry args={[0.017, 10, 10]} />
+            <meshStandardMaterial color="#050505" roughness={0.1} />
           </mesh>
         </group>
 
         {/* Left Articulated Wing */}
-        <group ref={leftInnerWingRef} position={[-0.28, 0.18, 0.12]}>
-          {/* Inner Wing Covert */}
-          <mesh position={[-0.68, 0, -0.06]} scale={[1.35, 0.09, 0.62]}>
+        <group ref={leftInnerWingRef} position={[-0.24, 0.2, 0.06]}>
+          {/* Inner Shoulder Covert */}
+          <mesh position={[-0.45, 0, -0.05]} scale={[0.92, 0.11, 0.52]}>
             <boxGeometry args={[1, 1, 1]} />
-            <meshStandardMaterial color={SLATE_FEATHER} metalness={0.5} roughness={0.35} />
+            <meshStandardMaterial color={FEATHER_MID} roughness={0.72} metalness={0.08} />
           </mesh>
-          {/* Gold Leading Edge Trim */}
-          <mesh position={[-0.68, 0.02, 0.24]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.03, 0.03, 1.35, 10]} />
-            <meshStandardMaterial color={GOLD} metalness={0.85} roughness={0.2} />
+          {/* Warm Tawny Leading Edge */}
+          <mesh position={[-0.45, 0.02, 0.2]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.045, 0.055, 0.92, 10]} />
+            <meshStandardMaterial color={CROWN_GOLD} roughness={0.62} />
           </mesh>
-          {/* Outer Wing + Primary Feathers */}
-          <group ref={leftOuterWingRef} position={[-1.32, 0, 0]}>
-            <mesh position={[-0.58, 0, -0.1]} rotation={[0, 0.22, 0]} scale={[1.2, 0.065, 0.45]}>
+          {/* Mid Wing & Secondary Feathers */}
+          <group ref={leftMidWingRef} position={[-0.9, 0, 0]}>
+            <mesh position={[-0.42, 0, -0.06]} scale={[0.88, 0.08, 0.44]}>
               <boxGeometry args={[1, 1, 1]} />
-              <meshStandardMaterial color={OBSIDIAN} metalness={0.55} roughness={0.3} />
+              <meshStandardMaterial color={FEATHER_DARK} roughness={0.75} />
             </mesh>
-            {featherOffsets.map((idx) => (
+            {secondaryIndices.map((idx) => (
               <mesh
                 key={idx}
-                position={[-1.12 - idx * 0.06, 0, -0.22 + idx * 0.11]}
-                rotation={[0, 0.35 - idx * 0.12, 0]}
-                scale={[0.55, 0.03, 0.1]}
+                position={[-0.14 - idx * 0.16, -0.015, -0.26]}
+                rotation={[0, 0.08, 0]}
+                scale={[0.16, 0.025, 0.44]}
               >
                 <boxGeometry args={[1, 1, 1]} />
                 <meshStandardMaterial
-                  color={idx === 0 ? CYAN : idx === 4 ? GOLD : SLATE_FEATHER}
-                  emissive={idx === 0 ? CYAN : "#000000"}
-                  emissiveIntensity={idx === 0 ? 0.65 : 0}
-                  metalness={0.6}
-                  roughness={0.3}
+                  color={idx >= 2 ? BARRING_CREAM : FEATHER_WARM}
+                  roughness={0.78}
                 />
               </mesh>
             ))}
+            {/* Outer Primary Pinion & Fanned Flight Feathers */}
+            <group ref={leftOuterWingRef} position={[-0.84, 0, 0]}>
+              {primaryIndices.map((idx) => (
+                <mesh
+                  key={idx}
+                  position={[-0.36 - idx * 0.065, -0.01, -0.2 + idx * 0.065]}
+                  rotation={[0, 0.42 - idx * 0.11, 0]}
+                  scale={[0.72 - idx * 0.035, 0.022, 0.095]}
+                >
+                  <boxGeometry args={[1, 1, 1]} />
+                  <meshStandardMaterial
+                    color={idx === 2 || idx === 3 ? BARRING_CREAM : FEATHER_DARK}
+                    roughness={0.74}
+                  />
+                </mesh>
+              ))}
+            </group>
           </group>
         </group>
 
         {/* Right Articulated Wing */}
-        <group ref={rightInnerWingRef} position={[0.28, 0.18, 0.12]}>
-          <mesh position={[0.68, 0, -0.06]} scale={[1.35, 0.09, 0.62]}>
+        <group ref={rightInnerWingRef} position={[0.24, 0.2, 0.06]}>
+          <mesh position={[0.45, 0, -0.05]} scale={[0.92, 0.11, 0.52]}>
             <boxGeometry args={[1, 1, 1]} />
-            <meshStandardMaterial color={SLATE_FEATHER} metalness={0.5} roughness={0.35} />
+            <meshStandardMaterial color={FEATHER_MID} roughness={0.72} metalness={0.08} />
           </mesh>
-          <mesh position={[0.68, 0.02, 0.24]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.03, 0.03, 1.35, 10]} />
-            <meshStandardMaterial color={GOLD} metalness={0.85} roughness={0.2} />
+          <mesh position={[0.45, 0.02, 0.2]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.045, 0.055, 0.92, 10]} />
+            <meshStandardMaterial color={CROWN_GOLD} roughness={0.62} />
           </mesh>
-          <group ref={rightOuterWingRef} position={[1.32, 0, 0]}>
-            <mesh position={[0.58, 0, -0.1]} rotation={[0, -0.22, 0]} scale={[1.2, 0.065, 0.45]}>
+          <group ref={rightMidWingRef} position={[0.9, 0, 0]}>
+            <mesh position={[0.42, 0, -0.06]} scale={[0.88, 0.08, 0.44]}>
               <boxGeometry args={[1, 1, 1]} />
-              <meshStandardMaterial color={OBSIDIAN} metalness={0.55} roughness={0.3} />
+              <meshStandardMaterial color={FEATHER_DARK} roughness={0.75} />
             </mesh>
-            {featherOffsets.map((idx) => (
+            {secondaryIndices.map((idx) => (
               <mesh
                 key={idx}
-                position={[1.12 + idx * 0.06, 0, -0.22 + idx * 0.11]}
-                rotation={[0, -0.35 + idx * 0.12, 0]}
-                scale={[0.55, 0.03, 0.1]}
+                position={[0.14 + idx * 0.16, -0.015, -0.26]}
+                rotation={[0, -0.08, 0]}
+                scale={[0.16, 0.025, 0.44]}
               >
                 <boxGeometry args={[1, 1, 1]} />
                 <meshStandardMaterial
-                  color={idx === 0 ? CYAN : idx === 4 ? GOLD : SLATE_FEATHER}
-                  emissive={idx === 0 ? CYAN : "#000000"}
-                  emissiveIntensity={idx === 0 ? 0.65 : 0}
-                  metalness={0.6}
-                  roughness={0.3}
+                  color={idx >= 2 ? BARRING_CREAM : FEATHER_WARM}
+                  roughness={0.78}
                 />
               </mesh>
             ))}
+            <group ref={rightOuterWingRef} position={[0.84, 0, 0]}>
+              {primaryIndices.map((idx) => (
+                <mesh
+                  key={idx}
+                  position={[0.36 + idx * 0.065, -0.01, -0.2 + idx * 0.065]}
+                  rotation={[0, -0.42 + idx * 0.11, 0]}
+                  scale={[0.72 - idx * 0.035, 0.022, 0.095]}
+                >
+                  <boxGeometry args={[1, 1, 1]} />
+                  <meshStandardMaterial
+                    color={idx === 2 || idx === 3 ? BARRING_CREAM : FEATHER_DARK}
+                    roughness={0.74}
+                  />
+                </mesh>
+              ))}
+            </group>
           </group>
         </group>
 
-        {/* Fanned Tail Feathers */}
-        <group ref={tailRef} position={[0, -0.15, -0.68]}>
-          {[-2, -1, 0, 1, 2].map((slot) => (
-            <mesh
-              key={slot}
-              position={[slot * 0.1, 0, -0.28]}
-              rotation={[0, slot * -0.18, 0]}
-              scale={[0.14, 0.04, 0.62]}
-            >
-              <boxGeometry args={[1, 1, 1]} />
-              <meshStandardMaterial
-                color={slot === 0 ? GOLD : EMERALD}
-                metalness={0.55}
-                roughness={0.35}
-                emissive={slot === 0 ? GOLD : "#000000"}
-                emissiveIntensity={0.2}
-              />
-            </mesh>
+        {/* Fanned Barred Tail */}
+        <group ref={tailRef} position={[0, -0.24, -0.32]}>
+          {tailSlots.map((slot) => (
+            <group key={slot} rotation={[0, slot * -0.14, 0]}>
+              <mesh position={[slot * 0.055, 0, -0.28]} scale={[0.14, 0.028, 0.56]}>
+                <boxGeometry args={[1, 1, 1]} />
+                <meshStandardMaterial color={FEATHER_MID} roughness={0.75} />
+              </mesh>
+              <mesh position={[slot * 0.055, 0.002, -0.42]} scale={[0.135, 0.03, 0.18]}>
+                <boxGeometry args={[1, 1, 1]} />
+                <meshStandardMaterial color={BARRING_CREAM} roughness={0.75} />
+              </mesh>
+            </group>
           ))}
         </group>
 
-        {/* Golden Talons */}
-        <group ref={talonsRef} position={[0, -0.38, 0.05]}>
-          <mesh position={[-0.14, -0.1, 0]}>
-            <cylinderGeometry args={[0.04, 0.03, 0.24, 10]} />
-            <meshStandardMaterial color={GOLD_BRIGHT} metalness={0.85} roughness={0.2} />
-          </mesh>
-          <mesh position={[0.14, -0.1, 0]}>
-            <cylinderGeometry args={[0.04, 0.03, 0.24, 10]} />
-            <meshStandardMaterial color={GOLD_BRIGHT} metalness={0.85} roughness={0.2} />
-          </mesh>
+        {/* Feathered Legs & Gripping Golden Talons */}
+        <group ref={legsRef} position={[0, -0.34, 0.08]}>
+          {[-0.22, 0.22].map((xPos, legIdx) => (
+            <group key={legIdx} position={[xPos, 0, 0]}>
+              {/* Feathered Thigh */}
+              <mesh position={[0, -0.06, 0]} rotation={[0.18, 0, 0]}>
+                <cylinderGeometry args={[0.11, 0.075, 0.24, 12]} />
+                <meshStandardMaterial color={FEATHER_WARM} roughness={0.75} />
+              </mesh>
+              {/* Golden Tarsus */}
+              <mesh position={[0, -0.2, 0.03]} rotation={[0.1, 0, 0]}>
+                <cylinderGeometry args={[0.042, 0.036, 0.16, 10]} />
+                <meshStandardMaterial color={GOLD_CERE} roughness={0.42} metalness={0.18} />
+              </mesh>
+              {/* Three Front Toes & Curved Black Claws */}
+              {[-0.045, 0, 0.045].map((toeX, tIdx) => (
+                <group key={tIdx} position={[toeX, -0.27, 0.06]} rotation={[0.4, toeX * 3.5, 0]}>
+                  <mesh position={[0, 0, 0.04]} rotation={[Math.PI / 2, 0, 0]}>
+                    <cylinderGeometry args={[0.018, 0.015, 0.09, 8]} />
+                    <meshStandardMaterial color={GOLD_CERE} roughness={0.4} />
+                  </mesh>
+                  <mesh position={[0, -0.03, 0.095]} rotation={[Math.PI * 0.72, 0, 0]}>
+                    <coneGeometry args={[0.016, 0.075, 8]} />
+                    <meshStandardMaterial color={TALON_BLACK} roughness={0.25} metalness={0.5} />
+                  </mesh>
+                </group>
+              ))}
+              {/* Rear Hallux Talon */}
+              <mesh position={[0, -0.28, -0.03]} rotation={[-Math.PI * 0.7, 0, 0]}>
+                <coneGeometry args={[0.016, 0.07, 8]} />
+                <meshStandardMaterial color={TALON_BLACK} roughness={0.25} metalness={0.5} />
+              </mesh>
+            </group>
+          ))}
         </group>
       </group>
     </>

@@ -174,11 +174,45 @@ function tuitionFor(className: string) {
   return 4800;
 }
 
-async function seedDemo(main: BranchRef) {
-  const password = await bcrypt.hash("Admin@123", 10);
-  const teacherPass = await bcrypt.hash("Teacher@123", 10);
-  const parentPass = await bcrypt.hash("Parent@123", 10);
-  const studentPass = await bcrypt.hash("Student@123", 10);
+async function ensureSeededUser(input: {
+  email: string;
+  name: string;
+  role: string;
+  branchId: string;
+  plainPassword: string;
+  studentId?: string;
+}) {
+  const email = input.email.trim().toLowerCase();
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (!existing) {
+    return prisma.user.create({
+      data: {
+        email,
+        name: input.name,
+        role: input.role,
+        branchId: input.branchId,
+        studentId: input.studentId,
+        password: await bcrypt.hash(input.plainPassword, 10),
+        active: true,
+      },
+    });
+  }
+  const passwordMatches = existing.password
+    ? await bcrypt.compare(input.plainPassword, existing.password)
+    : false;
+  if (!passwordMatches || !existing.active) {
+    return prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        password: passwordMatches ? existing.password : await bcrypt.hash(input.plainPassword, 10),
+        active: true,
+      },
+    });
+  }
+  return existing;
+}
+
+async function seedDemo(main: BranchRef, north: BranchRef) {
 
   // ---- Staff --------------------------------------------------------------
   const staffByNo = new Map<string, { id: string; firstName: string; lastName: string }>();
@@ -212,16 +246,12 @@ async function seedDemo(main: BranchRef) {
     { name: "Ms. Sadia Rehman", email: "accounts@shaheen.edu.pk", role: "ACCOUNTANT", staff: "SES-E-007" },
   ];
   for (const account of staffAccounts) {
-    const user = await prisma.user.upsert({
-      where: { email: account.email },
-      update: {},
-      create: {
-        name: account.name,
-        email: account.email,
-        password: teacherPass,
-        role: account.role,
-        branchId: main.id,
-      },
+    const user = await ensureSeededUser({
+      name: account.name,
+      email: account.email,
+      plainPassword: "Teacher@123",
+      role: account.role,
+      branchId: main.id,
     });
     const staff = staffByNo.get(account.staff);
     if (staff) {
@@ -229,28 +259,28 @@ async function seedDemo(main: BranchRef) {
     }
   }
 
-  const superAdmin = await prisma.user.upsert({
-    where: { email: "superadmin@shaheen.edu.pk" },
-    update: {},
-    create: {
-      name: "System Director",
-      email: "superadmin@shaheen.edu.pk",
-      password,
-      role: "SUPER_ADMIN",
-      branchId: main.id,
-    },
+  const superAdmin = await ensureSeededUser({
+    name: "System Director",
+    email: "superadmin@shaheen.edu.pk",
+    plainPassword: "Admin@123",
+    role: "SUPER_ADMIN",
+    branchId: main.id,
   });
 
-  await prisma.user.upsert({
-    where: { email: "admin.main@shaheen.edu.pk" },
-    update: {},
-    create: {
-      name: "Campus Administrator",
-      email: "admin.main@shaheen.edu.pk",
-      password,
-      role: "BRANCH_ADMIN",
-      branchId: main.id,
-    },
+  await ensureSeededUser({
+    name: "Mrs. Farzana Bibi",
+    email: "admin.main@shaheen.edu.pk",
+    plainPassword: "Admin@123",
+    role: "BRANCH_ADMIN",
+    branchId: main.id,
+  });
+
+  await ensureSeededUser({
+    name: "Campus Coordinator North",
+    email: "admin.north@shaheen.edu.pk",
+    plainPassword: "Admin@123",
+    role: "BRANCH_ADMIN",
+    branchId: north.id,
   });
 
   // ---- Rooms / periods ----------------------------------------------------
@@ -412,32 +442,23 @@ async function seedDemo(main: BranchRef) {
   }
 
   // ---- Parent + student accounts -----------------------------------------
-  const parent = await prisma.user.upsert({
-    where: { email: "parent@shaheen.edu.pk" },
-    update: {},
-    create: {
-      name: "Saeed Ahmad (Parent)",
-      email: "parent@shaheen.edu.pk",
-      password: parentPass,
-      role: "PARENT",
-      branchId: main.id,
-      studentId: students[9]?.id,
-    },
+  const parent = await ensureSeededUser({
+    name: "Saeed Ahmad (Parent)",
+    email: "parent@shaheen.edu.pk",
+    plainPassword: "Parent@123",
+    role: "PARENT",
+    branchId: main.id,
+    studentId: students[9]?.id,
   });
-  await prisma.user.upsert({
-    where: { email: "parent2@shaheen.edu.pk" },
-    update: {},
-    create: {
-      name: "Naveed Sheikh (Parent)",
-      email: "parent2@shaheen.edu.pk",
-      password: parentPass,
-      role: "PARENT",
-      branchId: main.id,
-      studentId: students[3]?.id,
-    },
+  const parent2 = await ensureSeededUser({
+    name: "Naveed Sheikh (Parent)",
+    email: "parent2@shaheen.edu.pk",
+    plainPassword: "Parent@123",
+    role: "PARENT",
+    branchId: main.id,
+    studentId: students[3]?.id,
   });
 
-  const parent2 = await prisma.user.findUnique({ where: { email: "parent2@shaheen.edu.pk" } });
   for (const [userId, studentId, relation, isPrimary] of [
     [parent.id, students[9]?.id, "Father", true],
     [parent.id, students[10]?.id, "Guardian", false],
@@ -452,17 +473,13 @@ async function seedDemo(main: BranchRef) {
   }
 
   const studentUserStudent = students[3];
-  await prisma.user.upsert({
-    where: { email: "student@shaheen.edu.pk" },
-    update: {},
-    create: {
-      name: studentUserStudent ? `${studentUserStudent.rollNumber} Student` : "Student",
-      email: "student@shaheen.edu.pk",
-      password: studentPass,
-      role: "STUDENT",
-      branchId: main.id,
-      studentId: studentUserStudent?.id,
-    },
+  await ensureSeededUser({
+    name: studentUserStudent ? `${studentUserStudent.rollNumber} Student` : "Student",
+    email: "student@shaheen.edu.pk",
+    plainPassword: "Student@123",
+    role: "STUDENT",
+    branchId: main.id,
+    studentId: studentUserStudent?.id,
   });
 
   // ---- Fee invoices + payments -------------------------------------------
@@ -931,9 +948,69 @@ async function seedDemo(main: BranchRef) {
   }
 }
 
+async function syncSeededAccountPasswords(main: BranchRef, north: BranchRef) {
+  await ensureSeededUser({
+    name: "System Director",
+    email: "superadmin@shaheen.edu.pk",
+    plainPassword: "Admin@123",
+    role: "SUPER_ADMIN",
+    branchId: main.id,
+  });
+  await ensureSeededUser({
+    name: "Mrs. Farzana Bibi",
+    email: "admin.main@shaheen.edu.pk",
+    plainPassword: "Admin@123",
+    role: "BRANCH_ADMIN",
+    branchId: main.id,
+  });
+  await ensureSeededUser({
+    name: "Campus Coordinator North",
+    email: "admin.north@shaheen.edu.pk",
+    plainPassword: "Admin@123",
+    role: "BRANCH_ADMIN",
+    branchId: north.id,
+  });
+  await ensureSeededUser({
+    name: "Mrs. Farzana Bibi",
+    email: "principal@shaheen.edu.pk",
+    plainPassword: "Teacher@123",
+    role: "PRINCIPAL",
+    branchId: main.id,
+  });
+  await ensureSeededUser({
+    name: "Sir Tahir Mehmood",
+    email: "teacher@shaheen.edu.pk",
+    plainPassword: "Teacher@123",
+    role: "TEACHER",
+    branchId: main.id,
+  });
+  await ensureSeededUser({
+    name: "Ms. Sadia Rehman",
+    email: "accounts@shaheen.edu.pk",
+    plainPassword: "Teacher@123",
+    role: "ACCOUNTANT",
+    branchId: main.id,
+  });
+  await ensureSeededUser({
+    name: "Saeed Ahmad (Parent)",
+    email: "parent@shaheen.edu.pk",
+    plainPassword: "Parent@123",
+    role: "PARENT",
+    branchId: main.id,
+  });
+  await ensureSeededUser({
+    name: "Student",
+    email: "student@shaheen.edu.pk",
+    plainPassword: "Student@123",
+    role: "STUDENT",
+    branchId: main.id,
+  });
+}
+
 async function main() {
-  const { main: mainBranch } = await seedBranches();
+  const { main: mainBranch, north: northBranch } = await seedBranches();
   await seedSettings();
+  await syncSeededAccountPasswords(mainBranch, northBranch);
 
   const [studentCount, staffCount] = await Promise.all([
     prisma.student.count(),
@@ -950,9 +1027,11 @@ async function main() {
   }
 
   if (!alreadyPopulated || DEMO) {
-    await seedDemo(mainBranch);
+    await seedDemo(mainBranch, northBranch);
     console.log("[seed] Demo dataset ready.");
     console.log("[seed] superadmin@shaheen.edu.pk / Admin@123");
+    console.log("[seed] admin.main@shaheen.edu.pk / Admin@123");
+    console.log("[seed] admin.north@shaheen.edu.pk / Admin@123");
     console.log("[seed] principal@shaheen.edu.pk / Teacher@123");
     console.log("[seed] accounts@shaheen.edu.pk / Teacher@123");
     console.log("[seed] teacher@shaheen.edu.pk / Teacher@123");

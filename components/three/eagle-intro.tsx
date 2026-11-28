@@ -2,132 +2,127 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Canvas } from "@react-three/fiber";
 import { AnimatePresence, motion } from "framer-motion";
-import { FastForward, Sparkles } from "lucide-react";
-import { EagleFlightScene } from "@/components/three/eagle-mesh";
-import {
-  WebGLErrorBoundary,
-  supportsWebGL,
-  usePrefersReducedMotion,
-} from "@/components/three/webgl-utils";
+import { FastForward, RefreshCw } from "lucide-react";
+import { usePrefersReducedMotion } from "@/components/three/webgl-utils";
 
 const SESSION_KEY = "shaheen:eagle-intro-seen";
-const DURATION_MS = 3200;
+const VIDEO_SRC = "/videos/eagle-landing.mp4";
 
-function FallbackCrestArrival({ onSkip }: { onSkip: () => void }) {
+// ---------------------------------------------------------------------------
+// Fallback: shown if the <video> element fails to load / play
+// ---------------------------------------------------------------------------
+function FallbackOverlay({ onSkip }: { onSkip: () => void }) {
   return (
     <div className="relative flex flex-col items-center justify-center text-center px-6">
       <motion.div
-        initial={{ scale: 0.45, y: -120, rotateX: 35, opacity: 0 }}
-        animate={{ scale: 1, y: 0, rotateX: 0, opacity: 1 }}
-        transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-        className="relative mb-6 flex h-36 w-36 items-center justify-center rounded-full border-2 border-gold/60 bg-slate-950/90 p-3 shadow-[0_0_50px_rgba(34,211,238,0.45)]"
+        initial={{ scale: 0.5, y: -80, opacity: 0 }}
+        animate={{ scale: 1, y: 0, opacity: 1 }}
+        transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+        className="mb-6 h-28 w-28 flex items-center justify-center rounded-full border-2 border-amber-500/50 bg-slate-950/90 p-2 shadow-[0_0_40px_rgba(217,160,36,0.4)]"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/images/logo-transparent.png"
-          alt="Shaheen Education System Emblem"
+          alt="Shaheen Emblem"
           className="h-full w-full object-contain"
         />
       </motion.div>
+
       <motion.p
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.25, duration: 0.5 }}
-        className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-wide"
+        transition={{ delay: 0.3 }}
+        className="font-serif text-2xl font-bold text-white"
       >
         Shaheen Education System
       </motion.p>
+
       <motion.p
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ delay: 0.45, duration: 0.5 }}
-        className="mt-2 text-xs font-semibold uppercase tracking-[0.28em] text-cyan-300"
+        transition={{ delay: 0.5 }}
+        className="mt-2 text-xs font-semibold uppercase tracking-widest text-amber-300"
       >
         Courage to Know • Excellence to Lead
       </motion.p>
+
       <button
         type="button"
         onClick={onSkip}
-        className="mt-6 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/20"
+        className="mt-6 rounded-full border border-white/20 bg-white/10 px-5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/20 transition"
       >
-        Continue
+        Continue →
       </button>
     </div>
   );
 }
 
+// ---------------------------------------------------------------------------
+// EagleIntro — HTML5 video preloader
+// ---------------------------------------------------------------------------
 export function EagleIntro() {
   const pathname = usePathname();
   const reducedMotion = usePrefersReducedMotion();
-  const [visible, setVisible] = useState(false);
-  const [webglReady, setWebglReady] = useState(false);
-  const [phase, setPhase] = useState<"flight" | "landed">("flight");
-  const progressRef = useRef(0);
-  const rafRef = useRef<number | null>(null);
 
+  const [visible, setVisible] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [showReplay, setShowReplay] = useState(false);
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  // ── dismiss (store session flag, fade out) ─────────────────────────────
   const dismiss = useCallback(() => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
     try {
       sessionStorage.setItem(SESSION_KEY, "1");
     } catch {
-      /* ignore storage blocks */
+      // sessionStorage may be unavailable (private browsing, etc.)
     }
     setVisible(false);
+    setShowReplay(false);
   }, []);
 
-  const startSequence = useCallback(
-    (forceDuration?: number) => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      setWebglReady(supportsWebGL());
-      progressRef.current = 0;
-      setPhase("flight");
-      setVisible(true);
+  // ── start / replay the sequence ────────────────────────────────────────
+  const startSequence = useCallback(() => {
+    setVideoFailed(false);
+    setShowReplay(false);
+    setVisible(true);
 
-      const totalMs = forceDuration ?? (reducedMotion ? 750 : DURATION_MS);
-      const startTime = performance.now();
+    // Defer play until after state update + DOM render
+    requestAnimationFrame(() => {
+      const vid = videoRef.current;
+      if (!vid) return;
+      vid.currentTime = 0;
+      vid.play().catch(() => setVideoFailed(true));
+    });
+  }, []);
 
-      const tick = (now: number) => {
-        const elapsed = now - startTime;
-        const p = Math.min(1, elapsed / totalMs);
-        progressRef.current = p;
-        if (p >= 0.75) setPhase("landed");
-
-        if (p < 1) {
-          rafRef.current = requestAnimationFrame(tick);
-        } else {
-          window.setTimeout(() => dismiss(), 240);
-        }
-      };
-
-      rafRef.current = requestAnimationFrame(tick);
-    },
-    [dismiss, reducedMotion]
-  );
-
-  // Auto-play once per browser session on the public landing page
+  // ── auto-play once per session on "/" ─────────────────────────────────
   useEffect(() => {
     if (pathname !== "/" || reducedMotion) return;
     try {
       if (sessionStorage.getItem(SESSION_KEY)) return;
     } catch {
-      /* proceed if sessionStorage unavailable */
+      // proceed if sessionStorage unavailable
     }
     startSequence();
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    };
   }, [pathname, reducedMotion, startSequence]);
 
-  // Listen to Replay Intro events from anywhere (dashboard or public header)
+  // ── listen for external replay event ──────────────────────────────────
   useEffect(() => {
-    const onReplay = () => startSequence(reducedMotion ? 700 : DURATION_MS);
+    const onReplay = () => {
+      try {
+        sessionStorage.removeItem(SESSION_KEY);
+      } catch {
+        // ignore
+      }
+      startSequence();
+    };
     window.addEventListener("shaheen:replay-intro", onReplay);
     return () => window.removeEventListener("shaheen:replay-intro", onReplay);
-  }, [reducedMotion, startSequence]);
+  }, [startSequence]);
 
-  // Escape key skips immediately
+  // ── Escape key to skip ─────────────────────────────────────────────────
   useEffect(() => {
     if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
@@ -137,83 +132,75 @@ export function EagleIntro() {
     return () => window.removeEventListener("keydown", onKey);
   }, [visible, dismiss]);
 
+  // ── nothing to render if overlay is not visible ────────────────────────
+  if (!visible) return null;
+
   return (
     <AnimatePresence>
-      {visible && (
-        <motion.div
-          role="dialog"
-          aria-label="Shaheen Education System 3D Eagle Intro"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.03, filter: "blur(6px)" }}
-          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-[#040814]"
+      <motion.div
+        key="eagle-intro-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Shaheen Education System Eagle Intro"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.45 }}
+        className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-gradient-to-b from-[#060d1f] via-[#0b1830] to-[#060d1f]"
+      >
+        {/* ── Skip button ─────────────────────────────────────────────── */}
+        <button
+          type="button"
+          onClick={dismiss}
+          className="absolute right-5 top-5 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-slate-900/80 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-slate-200 backdrop-blur-md transition hover:border-amber-400 hover:text-white"
         >
-          {/* Ambient radial glow */}
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(34,211,238,0.18),rgba(234,179,8,0.08)_40%,transparent_75%)]" />
-          <div className="pointer-events-none absolute inset-0 cyber-grid opacity-30" />
+          <FastForward className="h-3.5 w-3.5 text-amber-400" />
+          Skip Intro
+        </button>
 
-          {/* Skip button */}
+        {/* ── Replay button (shown between plays) ─────────────────────── */}
+        {showReplay && (
           <button
             type="button"
-            onClick={dismiss}
-            className="absolute right-5 top-5 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-slate-900/80 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-slate-200 backdrop-blur-md transition hover:border-cyan-400 hover:text-white"
+            onClick={startSequence}
+            className="absolute left-5 top-5 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-slate-900/80 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-slate-200 backdrop-blur-md transition hover:border-amber-400 hover:text-white"
           >
-            <FastForward className="h-3.5 w-3.5 text-gold" />
-            Skip Intro
+            <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
+            Replay
           </button>
+        )}
 
-          {/* 3D WebGL Canvas or Graceful Fallback */}
-          {webglReady && !reducedMotion ? (
-            <WebGLErrorBoundary fallback={<FallbackCrestArrival onSkip={dismiss} />}>
-              <div className="relative h-full w-full">
-                <Canvas
-                  dpr={[1, 2]}
-                  camera={{ position: [0, 0.7, 5.4], fov: 44 }}
-                  gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
-                >
-                  <EagleFlightScene progressRef={progressRef} />
-                </Canvas>
+        {/* ── Video or fallback ────────────────────────────────────────── */}
+        {!videoFailed ? (
+          <div className="relative h-full w-full">
+            {/*
+             * Gradient mask over the bottom-right corner to cover any
+             * watermark that may appear on the source video clip.
+             */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-0 right-0 z-10 h-20 w-48 bg-gradient-to-tl from-[#060d1f] via-[#060d1f]/80 to-transparent"
+            />
 
-                {/* Crisp Local Emblem + Motto Overlay synced with Eagle Touchdown */}
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-end pb-14 sm:pb-16 text-center px-4">
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.8, y: 16 }}
-                    animate={
-                      phase === "landed"
-                        ? { opacity: 1, scale: 1, y: 0 }
-                        : { opacity: 0.5, scale: 0.92, y: 8 }
-                    }
-                    transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                    className="flex flex-col items-center"
-                  >
-                    <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full border border-gold/50 bg-slate-950/90 p-1.5 shadow-[0_0_30px_rgba(234,179,8,0.35)]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/images/logo-transparent.png"
-                        alt="Shaheen Emblem"
-                        className="h-full w-full object-contain"
-                      />
-                    </div>
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.26em] text-cyan-300">
-                      <Sparkles className="h-3 w-3 text-gold" />
-                      Muzaffarabad • Est. 2009
-                    </p>
-                    <h2 className="mt-1 font-serif text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
-                      Shaheen Education System
-                    </h2>
-                    <p className="mt-1 text-xs font-semibold uppercase tracking-[0.22em] text-gold">
-                      Courage to Know • Excellence to Lead
-                    </p>
-                  </motion.div>
-                </div>
-              </div>
-            </WebGLErrorBoundary>
-          ) : (
-            <FallbackCrestArrival onSkip={dismiss} />
-          )}
-        </motion.div>
-      )}
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+            <video
+              ref={videoRef}
+              src={VIDEO_SRC}
+              autoPlay
+              muted
+              playsInline
+              onEnded={() => {
+                setShowReplay(true);
+                dismiss();
+              }}
+              onError={() => setVideoFailed(true)}
+              className="h-full w-full object-cover"
+            />
+          </div>
+        ) : (
+          <FallbackOverlay onSkip={dismiss} />
+        )}
+      </motion.div>
     </AnimatePresence>
   );
 }
