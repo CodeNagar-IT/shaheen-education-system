@@ -26,6 +26,7 @@ export default withAuth(
     return NextResponse.next();
   },
   {
+    secret: process.env.NEXTAUTH_SECRET,
     pages: { signIn: "/login" },
     callbacks: {
       authorized: ({ token }) => Boolean(token),

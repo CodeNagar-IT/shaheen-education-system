@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { landingFor, ROLE_LABELS, type Role } from "@/lib/rbac";
 
 export const authOptions: NextAuthOptions = {
+  secret: process.env.NEXTAUTH_SECRET,
   session: { strategy: "jwt", maxAge: 60 * 60 * 12 },
   pages: { signIn: "/login" },
   providers: [
@@ -18,10 +19,18 @@ export const authOptions: NextAuthOptions = {
         const email = credentials?.email?.trim().toLowerCase();
         const password = credentials?.password;
         if (!email || !password) return null;
-        const user = await prisma.user.findUnique({
-          where: { email },
-          include: { branch: true, student: true },
-        });
+
+        let user;
+        try {
+          user = await prisma.user.findUnique({
+            where: { email },
+            include: { branch: true, student: true },
+          });
+        } catch (error) {
+          console.error("[auth] Database error during sign-in:", error);
+          throw new Error("AUTH_DB_ERROR");
+        }
+
         if (!user || !user.active || !user.password) return null;
         const valid = await bcrypt.compare(password, user.password);
         if (!valid) return null;

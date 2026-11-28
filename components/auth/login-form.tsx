@@ -1,7 +1,7 @@
 "use client";
 
 import { getSession, signIn } from "next-auth/react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { landingFor } from "@/lib/rbac";
 import { Button } from "@/components/ui/button";
@@ -16,8 +16,23 @@ const demos = [
   { role: "Parent", email: "parent@shaheen.edu.pk", password: "Parent@123", badge: "Family" },
 ];
 
+function safeCallbackUrl(raw: string | null): string | null {
+  if (!raw) return null;
+  if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
+  if (typeof window !== "undefined") {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.origin === window.location.origin) {
+        return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export function LoginForm() {
-  const router = useRouter();
   const params = useSearchParams();
   const [email, setEmail] = useState("superadmin@shaheen.edu.pk");
   const [password, setPassword] = useState("Admin@123");
@@ -33,22 +48,35 @@ export function LoginForm() {
       password,
       redirect: false,
     });
-    if (res?.error) {
+    if (!res || res.error || !res.ok) {
       setPending(false);
-      setError("Invalid credentials. Please verify your email and password.");
+      if (res?.error === "AUTH_DB_ERROR") {
+        setError(
+          "Authentication database error. Verify DATABASE_URL and ensure the schema and seed have been applied."
+        );
+      } else if (res?.error && res.error !== "CredentialsSignin") {
+        setError(
+          "Authentication service configuration error. Verify NEXTAUTH_SECRET and NEXTAUTH_URL."
+        );
+      } else {
+        setError("Invalid credentials. Please verify your email and password.");
+      }
       return;
     }
-    const callbackUrl = params.get("callbackUrl");
-    if (callbackUrl) {
-      setPending(false);
-      router.push(callbackUrl);
-      router.refresh();
-      return;
-    }
+
     const session = await getSession();
+    if (!session?.user?.role) {
+      setPending(false);
+      setError(
+        "Sign-in succeeded, but the session cookie could not be established. Check NEXTAUTH_SECRET, NEXTAUTH_URL, and HTTPS settings."
+      );
+      return;
+    }
+
+    const callbackUrl = safeCallbackUrl(params.get("callbackUrl"));
+    const target = callbackUrl ?? landingFor(session.user.role);
     setPending(false);
-    router.push(landingFor(session?.user?.role));
-    router.refresh();
+    window.location.assign(target);
   }
 
   return (
