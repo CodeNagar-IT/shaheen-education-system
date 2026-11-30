@@ -9,7 +9,7 @@ import { usePrefersReducedMotion } from "@/components/three/webgl-utils";
 const SESSION_KEY = "shaheen:eagle-intro-seen";
 const VIDEO_SRC = "/videos/eagle-landing.mp4";
 const FOUNDER_IMAGE_SRC = "/images/founder-raja-muhammad-saleem-khan.jpg";
-const TRIBUTE_DURATION_MS = 4800;
+const TRIBUTE_DURATION_MS = 10000;
 
 type IntroStage = "eagle" | "tribute";
 
