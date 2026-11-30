@@ -1,4 +1,5 @@
 import { Emblem } from "@/components/public/emblem";
+import { ThemeToggle } from "@/components/theme-toggle";
 import Link from "next/link";
 import { ArrowLeft, Sparkles, ShieldCheck } from "lucide-react";
 
@@ -18,9 +19,12 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Return to Public Portal
         </Link>
-        <span className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" /> 256-bit Encrypted Session
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="hidden sm:flex text-[11px] font-mono text-slate-400 items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" /> 256-bit Encrypted Session
+          </span>
+          <ThemeToggle className="border-cyan-500/30 bg-slate-900/80 text-slate-200 hover:bg-slate-800 hover:text-white" />
+        </div>
       </div>
 
       {/* Main Form Center */}

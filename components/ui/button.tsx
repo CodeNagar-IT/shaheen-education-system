@@ -8,12 +8,13 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-royal text-white hover:bg-navy",
-        gold: "bg-gold text-navy hover:bg-yellow-400",
-        outline: "border border-navy/15 bg-white text-navy hover:bg-slate-50",
-        ghost: "text-navy hover:bg-slate-100",
+        default: "bg-royal text-white hover:bg-navy dark:bg-blue-600 dark:hover:bg-blue-500",
+        gold: "bg-gold text-navy hover:bg-yellow-400 dark:text-slate-950",
+        outline:
+          "border border-slate-300 bg-white text-navy hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800",
+        ghost: "text-navy hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800",
         danger: "bg-red-600 text-white hover:bg-red-700",
-        link: "text-royal underline-offset-4 hover:underline",
+        link: "text-royal underline-offset-4 hover:underline dark:text-blue-400",
       },
       size: {
         default: "h-10 px-4 py-2",

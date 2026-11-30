@@ -8,6 +8,11 @@
   --gold: #EAB308;
   --ruby: #DC2626;
   --emerald: #10B981;
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
 }
 
 html {
@@ -18,6 +23,58 @@ body {
   color: #0F172A;
   background: #F8FAFC;
   overflow-x: hidden;
+}
+
+.dark body {
+  color: #F1F5F9;
+  background: #060B18;
+}
+
+/* Global Dark Mode surface, border, and typography consistency across all portals & pages */
+.dark .bg-white:not(.print-sheet):not(.print-sheet *) {
+  background-color: #0F172A;
+}
+
+.dark .bg-slate-50:not(.print-sheet):not(.print-sheet *),
+.dark .bg-slate-50\/80:not(.print-sheet):not(.print-sheet *) {
+  background-color: #0B1222;
+}
+
+.dark .bg-slate-100:not(.print-sheet):not(.print-sheet *) {
+  background-color: #162033;
+}
+
+.dark .border-slate-100:not(.print-sheet):not(.print-sheet *),
+.dark .border-slate-200:not(.print-sheet):not(.print-sheet *),
+.dark .border-slate-300:not(.print-sheet):not(.print-sheet *) {
+  border-color: rgba(51, 65, 85, 0.78);
+}
+
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(51, 65, 85, 0.65);
+}
+
+.dark .text-navy:not(.print-sheet):not(.print-sheet *),
+.dark .text-slate-900:not(.print-sheet):not(.print-sheet *),
+.dark .text-slate-800:not(.print-sheet):not(.print-sheet *) {
+  color: #F1F5F9;
+}
+
+.dark .text-slate-700:not(.print-sheet):not(.print-sheet *) {
+  color: #E2E8F0;
+}
+
+.dark .text-slate-600:not(.print-sheet):not(.print-sheet *) {
+  color: #CBD5E1;
+}
+
+.dark .text-slate-500:not(.print-sheet):not(.print-sheet *) {
+  color: #94A3B8;
+}
+
+.dark .text-royal:not(.print-sheet):not(.print-sheet *) {
+  color: #60A5FA;
 }
 
 /* Custom Cyber Mesh & Glassmorphism Utilities */

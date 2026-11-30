@@ -5,6 +5,7 @@ import { isPortalRole, landingFor, ROLE_LABELS, type Role } from "@/lib/rbac";
 import { Emblem } from "@/components/public/emblem";
 import { PortalNav } from "@/components/portal/portal-nav";
 import { FlashMessage } from "@/components/dashboard/flash-message";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { ShieldCheck } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +18,8 @@ export default async function PortalLayout({ children }: { children: React.React
   const children_ = await getPortalStudents(user);
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="bg-[#060B18] text-white">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#060B18]">
+      <header className="bg-[#060B18] text-white border-b border-white/10">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
             <Link href="/parent" className="flex items-center gap-3">
@@ -35,12 +36,15 @@ export default async function PortalLayout({ children }: { children: React.React
                 </p>
               </div>
             </Link>
-            <div className="ml-auto text-right">
-              <p className="truncate text-xs font-semibold text-white">{user.name ?? user.email}</p>
-              <p className="font-mono text-[10px] uppercase tracking-wider text-cyan-400">
-                {ROLE_LABELS[user.role as Role] ?? user.role} •{" "}
-                {children_.length > 1 ? `${children_.length} children` : children_[0]?.className ?? "—"}
-              </p>
+            <div className="ml-auto flex items-center gap-3">
+              <ThemeToggle className="border-white/15 bg-white/10 text-slate-200 hover:bg-white/15 hover:text-white" />
+              <div className="text-right">
+                <p className="truncate text-xs font-semibold text-white">{user.name ?? user.email}</p>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-cyan-400">
+                  {ROLE_LABELS[user.role as Role] ?? user.role} •{" "}
+                  {children_.length > 1 ? `${children_.length} children` : children_[0]?.className ?? "—"}
+                </p>
+              </div>
             </div>
           </div>
           <PortalNav />
